@@ -70,9 +70,9 @@
 
   <div class="grid">
     <div class="tile wifi">
-      <div class="label"><span class="ic"></span>WiFi Found</div>
+      <div class="label"><span class="ic"></span>WiFi Networks</div>
       <div><span class="num" id="wifi">0</span></div>
-      <div class="foot" id="wifiFoot">access points &amp; clients</div>
+      <div class="foot" id="wifiFoot">access points</div>
     </div>
     <div class="tile bt">
       <div class="label"><span class="ic"></span>Bluetooth Found</div>
@@ -111,6 +111,7 @@ async function tick(){
     $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : "Kismet offline";
 
     $("wifi").textContent  = fmt(s.wifi);
+    $("wifiFoot").textContent = `access points · ${fmt(s.wifi_devices||0)} radios total`;
     $("bt").textContent    = fmt(s.bluetooth);
     $("btFoot").textContent= `${fmt(s.ble)} BLE · ${fmt(s.bt)} classic`;
     $("miles").textContent = Number(s.miles).toFixed(1);

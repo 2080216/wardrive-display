@@ -62,7 +62,8 @@ POLL_SECONDS = float(_opt("POLL_SECONDS", "1.0"))
 state = {
     "online": False,          # is Kismet reachable
     "error": "",              # last connection error (if any)
-    "wifi": 0,
+    "wifi": 0,                # WiFi networks (access points) -- deduped
+    "wifi_devices": 0,        # all 802.11 radios seen (APs + clients + random MACs)
     "bluetooth": 0,           # ble + bt
     "ble": 0,
     "bt": 0,
@@ -150,7 +151,21 @@ def poll_loop():
             phys = kismet_get("/phy/all_phys.json")
             if isinstance(phys, dict):
                 phys = phys.get("phys", []) or list(phys.values())
-            wifi, ble, bt, other = _count_phys(phys)
+            wifi_radios, ble, bt, other = _count_phys(phys)
+
+            # WiFi "networks found" = access points only (deduped), not every
+            # client/randomized-MAC radio. Kismet tracks this in a device view.
+            networks = None
+            try:
+                views = kismet_get("/devices/views/all_views.json")
+                for v in views:
+                    if v.get("kismet.devices.view.id") == "phydot11_accesspoints":
+                        networks = int(v.get("kismet.devices.view.size", 0))
+                        break
+            except Exception:
+                networks = None
+            if networks is None:
+                networks = wifi_radios  # fallback if the view isn't available
 
             loc = kismet_get("/gps/location.json")
             fix = int(loc.get("kismet.common.location.fix", 0) or 0)
@@ -168,7 +183,8 @@ def poll_loop():
             with _lock:
                 state["online"] = True
                 state["error"] = ""
-                state["wifi"] = wifi
+                state["wifi"] = networks
+                state["wifi_devices"] = wifi_radios
                 state["ble"] = ble
                 state["bt"] = bt
                 state["bluetooth"] = ble + bt
