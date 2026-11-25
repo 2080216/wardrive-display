@@ -42,6 +42,32 @@ Open **http://localhost:8008**. The tiles update once a second. Use
 **Reset miles** to zero the odometer for a new drive (the total is also saved
 to `state.json` so it survives a restart mid-drive).
 
+## One-click desktop launcher
+
+`bin/start-wardrive.sh` starts the display, opens the dashboard in your browser,
+and launches Kismet (`sudo kismet --wardrive -c wlan1 -c wlan2 -c wlan3`). Edit
+the `KISMET_ARGS` line in that script to match your adapters.
+
+Install the KDE icon (app menu + desktop):
+
+```bash
+chmod +x bin/start-wardrive.sh
+install -m0755 bin/wardrive.desktop ~/.local/share/applications/wardrive.desktop
+install -m0755 bin/wardrive.desktop ~/Desktop/wardrive.desktop
+```
+
+Click **Wardrive**; a konsole opens, asks for your password once (for Kismet),
+and the dashboard appears. Closing the window stops the display.
+
+To skip the password prompt entirely, give Kismet's capture helper the needed
+capabilities once (you're already in the `kismet` group):
+
+```bash
+sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
+```
+
+Then drop the `sudo` from `KISMET_ARGS`'s `kismet` call in the script.
+
 ## Config (env var or `[kismet]` in config.ini)
 
 | Setting        | Default                  | Meaning                         |

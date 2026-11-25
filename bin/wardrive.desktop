@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Wardrive
+GenericName=Live wardrive display
+Comment=Start Kismet capture + live WiFi/Bluetooth/GPS count dashboard
+Exec=konsole --hold -e /home/file33/Projects/wardrive-display/bin/start-wardrive.sh
+Icon=network-wireless
+Terminal=false
+Categories=Network;Utility;
+Keywords=kismet;wardrive;wifi;bluetooth;gps;
