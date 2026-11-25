@@ -56,6 +56,15 @@
     border-radius:10px;padding:7px 14px;font-size:12.5px;cursor:pointer;letter-spacing:.05em;
   }
   button:hover{color:var(--ink);border-color:var(--miles)}
+  .controls{display:flex;gap:8px;align-items:center}
+  .ctl{font-weight:700;letter-spacing:.06em;padding:8px 18px;border-radius:999px}
+  .ctl.pause{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 45%,var(--edge))}
+  .ctl.pause:hover{border-color:var(--gps)}
+  .ctl.pause.active{background:color-mix(in srgb,var(--gps) 16%,transparent)}
+  .ctl.stop{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
+  .ctl.stop:hover{border-color:var(--bad)}
+  .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
+  @media (max-width:540px){ header{gap:10px} .controls{order:3;width:100%;justify-content:center} }
   .err{color:var(--bad)}
   .history{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--edge);
            border-radius:14px;padding:14px 16px}
@@ -74,7 +83,11 @@
 <body>
   <header>
     <div class="brand">
-      <h1>Wardrive</h1><span class="sub">LIVE</span>
+      <h1>Wardrive</h1><span class="sub" id="livetag">LIVE</span>
+    </div>
+    <div class="controls">
+      <button id="pausebtn" class="ctl pause">Pause</button>
+      <button id="stopbtn" class="ctl stop">Stop</button>
     </div>
     <div class="status"><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
   </header>
@@ -127,12 +140,40 @@
 <script>
 const $ = id => document.getElementById(id);
 const fmt = n => Number(n).toLocaleString("en-US");
+let stopped = false, paused = false;
+
+function setPausedUI(p){
+  paused = p;
+  $("pausebtn").textContent = p ? "Resume" : "Pause";
+  $("pausebtn").classList.toggle("active", p);
+  const tag = $("livetag");
+  tag.classList.remove("paused","stopped");
+  if(stopped){ tag.textContent = "STOPPED"; tag.classList.add("stopped"); }
+  else if(p){ tag.textContent = "PAUSED"; tag.classList.add("paused"); }
+  else { tag.textContent = "LIVE"; }
+}
+
+$("pausebtn").onclick = async () => {
+  if(stopped) return;
+  try{ const r = await fetch("/api/pause",{method:"POST"}); setPausedUI((await r.json()).paused); }catch(e){}
+};
+$("stopbtn").onclick = async () => {
+  if(stopped) return;
+  if(!confirm("Stop the display? This logs the current drive and shuts the display server down.\n\n(Kismet keeps running — stop it in its own window.)")) return;
+  try{ await fetch("/api/stop",{method:"POST"}); }catch(e){}
+  stopped = true;
+  $("dot").className = "dot";
+  $("statustxt").textContent = "display stopped";
+  setPausedUI(false);
+};
 
 async function tick(){
+  if(stopped) return;
   try{
     const r = await fetch("/api/stats", {cache:"no-store"});
     const s = await r.json();
     const online = s.online;
+    if(s.paused !== paused) setPausedUI(s.paused);
     $("dot").className = "dot" + (online ? " ok" : "");
     $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : "Kismet offline";
 

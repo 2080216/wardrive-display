@@ -84,8 +84,10 @@ state = {
     "lon": None,
     "speed_mph": 0.0,
     "updated": 0,             # unix ts of last successful poll
+    "paused": False,          # live feed paused by the user
 }
 _lock = threading.Lock()
+_server = None               # set in main(), used by /api/stop
 _last_point = None  # (lat, lon) of previous valid fix, for distance accumulation
 
 
@@ -228,6 +230,12 @@ def haversine_miles(a_lat, a_lon, b_lat, b_lon):
 def poll_loop():
     global _last_point
     while True:
+        with _lock:
+            paused = state["paused"]
+        if paused:
+            _last_point = None  # don't bridge distance across the pause gap
+            time.sleep(POLL_SECONDS)
+            continue
         try:
             phys = kismet_get("/phy/all_phys.json")
             if isinstance(phys, dict):
@@ -326,6 +334,15 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/log-drive":
             row = log_drive("manual")
             self._send(200, json.dumps({"ok": True, "logged": row is not None, "drive": row}))
+        elif self.path == "/api/pause":
+            with _lock:
+                state["paused"] = not state["paused"]
+                paused = state["paused"]
+            self._send(200, json.dumps({"ok": True, "paused": paused}))
+        elif self.path == "/api/stop":
+            row = log_drive("stop")
+            threading.Thread(target=_shutdown_server, daemon=True).start()
+            self._send(200, json.dumps({"ok": True, "stopping": True, "logged": row is not None}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
 
@@ -345,11 +362,19 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "not found"}))
 
 
+def _shutdown_server():
+    time.sleep(0.25)  # let the HTTP response flush first
+    if _server is not None:
+        _server.shutdown()
+
+
 def main():
+    global _server
     load_state()
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
+    _server = srv
     print(f"Wardrive display: http://localhost:{LISTEN_PORT}")
     print(f"Polling Kismet at {KISMET_URL} every {POLL_SECONDS}s")
     if not KISMET_USER:
