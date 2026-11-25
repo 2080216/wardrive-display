@@ -150,6 +150,24 @@ def read_drives(limit=50):
         return []
 
 
+def drive_totals():
+    """Sum WiFi/Bluetooth/miles across every logged drive."""
+    t = {"count": 0, "wifi": 0, "bluetooth": 0, "miles": 0.0}
+    for r in read_drives(limit=10 ** 9):
+        t["count"] += 1
+        for key, field, cast in (
+            ("wifi", "wifi_networks", int),
+            ("bluetooth", "bluetooth", int),
+            ("miles", "miles", float),
+        ):
+            try:
+                t[key] += cast(float(r.get(field, 0) or 0))
+            except (TypeError, ValueError):
+                pass
+    t["miles"] = round(t["miles"], 1)
+    return t
+
+
 def log_on_exit():
     # Auto-record the final count when the display stops (e.g. Ctrl-C),
     # unless a manual log happened in the last few seconds.
@@ -322,7 +340,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 self._send(200, json.dumps(dict(state, kismet_url=KISMET_URL)))
         elif self.path.startswith("/api/drives"):
-            self._send(200, json.dumps({"drives": read_drives()}))
+            self._send(200, json.dumps({"drives": read_drives(), "totals": drive_totals()}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
 

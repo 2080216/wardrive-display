@@ -66,6 +66,8 @@
   td{padding:5px 8px;border-bottom:1px solid #141c27}
   tbody tr:last-child td{border-bottom:none}
   td.wifi{color:var(--wifi)} td.bt{color:var(--bt)} td.mi{color:var(--miles)}
+  tfoot td{border-top:2px solid var(--edge);border-bottom:none;font-weight:800;padding-top:8px}
+  .hnote{color:var(--dim);font-size:11px;margin-top:8px;opacity:.75}
   @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
 </style>
 </head>
@@ -112,9 +114,14 @@
 
   <div id="historyWrap" class="history" hidden>
     <div class="htitle">Drive log</div>
-    <table id="histtable"><thead><tr>
-      <th>Ended</th><th>WiFi</th><th>BT</th><th>Miles</th><th>Dur</th>
-    </tr></thead><tbody id="histbody"></tbody></table>
+    <table id="histtable">
+      <thead><tr>
+        <th>Ended</th><th>WiFi</th><th>BT</th><th>Miles</th><th>Dur</th>
+      </tr></thead>
+      <tbody id="histbody"></tbody>
+      <tfoot id="histfoot"></tfoot>
+    </table>
+    <div class="hnote">Totals are the sum of logged drives (networks seen on multiple drives count each time).</div>
   </div>
 
 <script>
@@ -171,10 +178,17 @@ $("logbtn").onclick = async () => {
 async function loadDrives(){
   try{
     const r = await fetch("/api/drives",{cache:"no-store"});
-    const d = (await r.json()).drives || [];
+    const j = await r.json();
+    const d = j.drives || [], t = j.totals || {};
     const wrap = $("historyWrap"), body = $("histbody");
     if(!d.length){ wrap.hidden = true; return; }
     wrap.hidden = false;
+    $("histfoot").innerHTML = `<tr>
+      <td>All drives (${t.count||0})</td>
+      <td class="wifi">${fmt(t.wifi||0)}</td>
+      <td class="bt">${fmt(t.bluetooth||0)}</td>
+      <td class="mi">${Number(t.miles||0).toFixed(1)}</td>
+      <td></td></tr>`;
     body.innerHTML = d.map(row => {
       const when = (row.ended_at||"").replace("T"," ").slice(0,16);
       return `<tr>
