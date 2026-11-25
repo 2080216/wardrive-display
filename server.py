@@ -20,8 +20,11 @@ Config via environment (or a config.ini next to this file):
   LISTEN_PORT  default 8008
 """
 
+import atexit
 import base64
 import configparser
+import csv
+import datetime
 import json
 import math
 import os
@@ -33,6 +36,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
+DRIVES_LOG = os.path.join(HERE, "drives.csv")
+DRIVE_START = time.time()
+DRIVE_FIELDS = [
+    "ended_at", "reason", "duration_min",
+    "wifi_networks", "wifi_radios", "bluetooth", "ble", "bt", "miles",
+]
 
 # ---------------------------------------------------------------------------
 # Config
@@ -95,6 +104,60 @@ def save_state():
             json.dump({"miles": state["miles"]}, fh)
     except Exception:
         pass
+
+
+_last_log_ts = 0.0
+
+
+def log_drive(reason="manual"):
+    """Append the current totals to drives.csv. Skips empty drives."""
+    global _last_log_ts
+    with _lock:
+        if not state["updated"] or (state["wifi"] == 0 and state["bluetooth"] == 0):
+            return None  # nothing meaningful to record
+        row = {
+            "ended_at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+            "reason": reason,
+            "duration_min": round((time.time() - DRIVE_START) / 60, 1),
+            "wifi_networks": state["wifi"],
+            "wifi_radios": state["wifi_devices"],
+            "bluetooth": state["bluetooth"],
+            "ble": state["ble"],
+            "bt": state["bt"],
+            "miles": round(state["miles"], 2),
+        }
+    try:
+        new = not os.path.exists(DRIVES_LOG)
+        with open(DRIVES_LOG, "a", newline="") as fh:
+            w = csv.DictWriter(fh, fieldnames=DRIVE_FIELDS)
+            if new:
+                w.writeheader()
+            w.writerow(row)
+        _last_log_ts = time.time()
+        return row
+    except Exception:
+        return None
+
+
+def read_drives(limit=50):
+    if not os.path.exists(DRIVES_LOG):
+        return []
+    try:
+        with open(DRIVES_LOG, newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        return rows[-limit:][::-1]  # most recent first
+    except Exception:
+        return []
+
+
+def log_on_exit():
+    # Auto-record the final count when the display stops (e.g. Ctrl-C),
+    # unless a manual log happened in the last few seconds.
+    if time.time() - _last_log_ts > 5:
+        log_drive("shutdown")
+
+
+atexit.register(log_on_exit)
 
 
 # ---------------------------------------------------------------------------
@@ -242,6 +305,9 @@ class Handler(BaseHTTPRequestHandler):
                 state["miles"] = 0.0
             save_state()
             self._send(200, json.dumps({"ok": True}))
+        elif self.path == "/api/log-drive":
+            row = log_drive("manual")
+            self._send(200, json.dumps({"ok": True, "logged": row is not None, "drive": row}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
 
@@ -255,6 +321,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/stats"):
             with _lock:
                 self._send(200, json.dumps(dict(state, kismet_url=KISMET_URL)))
+        elif self.path.startswith("/api/drives"):
+            self._send(200, json.dumps({"drives": read_drives()}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
 
