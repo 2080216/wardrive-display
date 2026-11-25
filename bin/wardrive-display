@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Launch the wardrive live count display from anywhere.
+exec python3 "$HOME/Projects/wardrive-display/server.py" "$@"
