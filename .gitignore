@@ -1,0 +1,4 @@
+config.ini
+state.json
+__pycache__/
+*.pyc

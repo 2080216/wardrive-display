@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wardrive Display</title>
+<style>
+  :root{
+    --bg:#0a0e14; --panel:#121823; --panel2:#0e141d; --edge:#1f2a38;
+    --ink:#e6edf3; --dim:#7d8da3;
+    --wifi:#3da5ff; --bt:#9b7bff; --miles:#2fe08a; --gps:#ffce54; --bad:#ff5c6c;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{
+    background:radial-gradient(1200px 700px at 50% -10%,#121b29 0%,var(--bg) 60%);
+    color:var(--ink);
+    font-family:"Segoe UI",Roboto,system-ui,sans-serif;
+    min-height:100%;
+    display:flex;flex-direction:column;
+    padding:16px;gap:14px;
+    -webkit-font-smoothing:antialiased;
+  }
+  header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .brand{display:flex;align-items:center;gap:10px}
+  .brand h1{font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
+  .brand .sub{color:var(--dim);font-size:11px;letter-spacing:.1em}
+  .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
+  .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);box-shadow:0 0 10px var(--bad)}
+  .dot.ok{background:var(--miles);box-shadow:0 0 10px var(--miles)}
+  .grid{
+    flex:1;display:grid;gap:14px;
+    grid-template-columns:repeat(2,1fr);
+    grid-auto-rows:1fr;
+  }
+  .tile{
+    background:linear-gradient(180deg,var(--panel),var(--panel2));
+    border:1px solid var(--edge);border-radius:18px;
+    padding:20px 22px;display:flex;flex-direction:column;justify-content:space-between;
+    position:relative;overflow:hidden;min-height:150px;
+  }
+  .tile::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent)}
+  .tile .label{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+  .tile .ic{width:12px;height:12px;border-radius:3px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+  .num{font-size:clamp(40px,11vw,76px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .unit{font-size:15px;color:var(--dim);font-weight:600;margin-left:6px}
+  .foot{color:var(--dim);font-size:12.5px;min-height:16px}
+  .wifi{--accent:var(--wifi)} .bt{--accent:var(--bt)} .miles{--accent:var(--miles)} .gps{--accent:var(--gps)}
+  .gps.nofix{--accent:var(--bad)}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.06em;
+        background:color-mix(in srgb,var(--accent) 18%,transparent);color:var(--accent)}
+  .bar{display:flex;gap:18px;flex-wrap:wrap;color:var(--dim);font-size:13px;align-items:center}
+  .bar b{color:var(--ink);font-variant-numeric:tabular-nums}
+  button{
+    background:var(--panel);color:var(--dim);border:1px solid var(--edge);
+    border-radius:10px;padding:7px 14px;font-size:12.5px;cursor:pointer;letter-spacing:.05em;
+  }
+  button:hover{color:var(--ink);border-color:var(--miles)}
+  .err{color:var(--bad)}
+  @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>Wardrive</h1><span class="sub">LIVE</span>
+    </div>
+    <div class="status"><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
+  </header>
+
+  <div class="grid">
+    <div class="tile wifi">
+      <div class="label"><span class="ic"></span>WiFi Found</div>
+      <div><span class="num" id="wifi">0</span></div>
+      <div class="foot" id="wifiFoot">access points &amp; clients</div>
+    </div>
+    <div class="tile bt">
+      <div class="label"><span class="ic"></span>Bluetooth Found</div>
+      <div><span class="num" id="bt">0</span></div>
+      <div class="foot" id="btFoot">BLE + classic</div>
+    </div>
+    <div class="tile miles">
+      <div class="label"><span class="ic"></span>Miles Driven</div>
+      <div><span class="num" id="miles">0.0</span></div>
+      <div class="foot"><span id="speed">0</span> mph current</div>
+    </div>
+    <div class="tile gps" id="gpsTile">
+      <div class="label"><span class="ic"></span>GPS</div>
+      <div><span class="pill" id="gpsPill">NO FIX</span></div>
+      <div class="foot" id="coords">—</div>
+    </div>
+  </div>
+
+  <div class="bar">
+    <span>Total devices: <b id="total">0</b></span>
+    <span>Updated <b id="age">—</b></span>
+    <span id="errbox" class="err"></span>
+    <span style="margin-left:auto"><button id="reset">Reset miles</button></span>
+  </div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = n => Number(n).toLocaleString("en-US");
+
+async function tick(){
+  try{
+    const r = await fetch("/api/stats", {cache:"no-store"});
+    const s = await r.json();
+    const online = s.online;
+    $("dot").className = "dot" + (online ? " ok" : "");
+    $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : "Kismet offline";
+
+    $("wifi").textContent  = fmt(s.wifi);
+    $("bt").textContent    = fmt(s.bluetooth);
+    $("btFoot").textContent= `${fmt(s.ble)} BLE · ${fmt(s.bt)} classic`;
+    $("miles").textContent = Number(s.miles).toFixed(1);
+    $("speed").textContent = s.speed_mph ?? 0;
+    $("total").textContent = fmt((s.wifi||0)+(s.bluetooth||0)+(s.other||0));
+
+    const tile = $("gpsTile"), pill = $("gpsPill");
+    if(s.gps_active){
+      tile.classList.remove("nofix");
+      pill.textContent = (s.gps_fix>=3 ? "3D FIX" : "2D FIX");
+      $("coords").textContent = `${s.lat.toFixed(5)}, ${s.lon.toFixed(5)}`;
+    }else{
+      tile.classList.add("nofix");
+      pill.textContent = "NO FIX";
+      $("coords").textContent = online ? "waiting for satellites…" : "—";
+    }
+
+    if(s.updated){
+      const age = Math.max(0, Math.round(Date.now()/1000 - s.updated));
+      $("age").textContent = age<2 ? "just now" : age+"s ago";
+    }
+    $("errbox").textContent = (!online && s.error) ? s.error : "";
+  }catch(e){
+    $("dot").className = "dot";
+    $("statustxt").textContent = "display server unreachable";
+  }
+}
+$("reset").onclick = async () => {
+  if(confirm("Reset miles driven to 0?")){ await fetch("/api/reset",{method:"POST"}); tick(); }
+};
+tick();
+setInterval(tick, 1000);
+</script>
+</body>
+</html>

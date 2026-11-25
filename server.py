@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""
+Wardrive live count display.
+
+Polls a running Kismet instance (REST API, default http://localhost:2501) for
+live radio device counts and GPS, then serves a web dashboard showing:
+
+  - WiFi devices found
+  - Bluetooth devices found (BLE + classic BT)
+  - Miles driven (accumulated from the GPS track)
+  - GPS status (active / no fix)
+
+Standard library only -- no pip installs. Run it alongside Kismet, then open
+http://localhost:8008 in a browser.
+
+Config via environment (or a config.ini next to this file):
+  KISMET_URL   default http://localhost:2501
+  KISMET_USER  Kismet httpd username
+  KISMET_PASS  Kismet httpd password
+  LISTEN_PORT  default 8008
+"""
+
+import base64
+import configparser
+import json
+import math
+import os
+import threading
+import time
+import urllib.request
+import urllib.error
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE_FILE = os.path.join(HERE, "state.json")
+
+# ---------------------------------------------------------------------------
+# Config
+# ---------------------------------------------------------------------------
+cfg = configparser.ConfigParser()
+cfg.read(os.path.join(HERE, "config.ini"))
+
+
+def _opt(key, default):
+    env = os.environ.get(key)
+    if env is not None:
+        return env
+    if cfg.has_option("kismet", key.lower()):
+        return cfg.get("kismet", key.lower())
+    return default
+
+
+KISMET_URL = _opt("KISMET_URL", "http://localhost:2501").rstrip("/")
+KISMET_USER = _opt("KISMET_USER", "")
+KISMET_PASS = _opt("KISMET_PASS", "")
+LISTEN_PORT = int(_opt("LISTEN_PORT", "8008"))
+POLL_SECONDS = float(_opt("POLL_SECONDS", "1.0"))
+
+# ---------------------------------------------------------------------------
+# Shared live state
+# ---------------------------------------------------------------------------
+state = {
+    "online": False,          # is Kismet reachable
+    "error": "",              # last connection error (if any)
+    "wifi": 0,
+    "bluetooth": 0,           # ble + bt
+    "ble": 0,
+    "bt": 0,
+    "other": 0,
+    "miles": 0.0,             # accumulated this session file
+    "gps_fix": 0,             # 0 none, 2 = 2D, 3 = 3D
+    "gps_active": False,
+    "lat": None,
+    "lon": None,
+    "speed_mph": 0.0,
+    "updated": 0,             # unix ts of last successful poll
+}
+_lock = threading.Lock()
+_last_point = None  # (lat, lon) of previous valid fix, for distance accumulation
+
+
+def load_state():
+    try:
+        with open(STATE_FILE) as fh:
+            saved = json.load(fh)
+        state["miles"] = float(saved.get("miles", 0.0))
+    except Exception:
+        pass
+
+
+def save_state():
+    try:
+        with open(STATE_FILE, "w") as fh:
+            json.dump({"miles": state["miles"]}, fh)
+    except Exception:
+        pass
+
+
+# ---------------------------------------------------------------------------
+# Kismet client
+# ---------------------------------------------------------------------------
+def kismet_get(path):
+    url = KISMET_URL + path
+    req = urllib.request.Request(url)
+    if KISMET_USER:
+        token = base64.b64encode(f"{KISMET_USER}:{KISMET_PASS}".encode()).decode()
+        req.add_header("Authorization", "Basic " + token)
+    with urllib.request.urlopen(req, timeout=4) as resp:
+        return json.loads(resp.read().decode())
+
+
+def _count_phys(phys):
+    """Sum device counts per radio, tolerant of Kismet field-name variants."""
+    wifi = ble = bt = other = 0
+    for p in phys:
+        name = (p.get("kismet.phy.phy_name") or p.get("phyname") or "").lower()
+        count = (
+            p.get("kismet.phy.device_count")
+            or p.get("devices")
+            or 0
+        )
+        try:
+            count = int(count)
+        except (TypeError, ValueError):
+            count = 0
+        if "802.11" in name or "wi-fi" in name or "wifi" in name:
+            wifi += count
+        elif "btle" in name or "ble" in name:
+            ble += count
+        elif "bluetooth" in name or name == "bt":
+            bt += count
+        else:
+            other += count
+    return wifi, ble, bt, other
+
+
+def haversine_miles(a_lat, a_lon, b_lat, b_lon):
+    r = 3958.7613  # earth radius, miles
+    p1, p2 = math.radians(a_lat), math.radians(b_lat)
+    dp = math.radians(b_lat - a_lat)
+    dl = math.radians(b_lon - a_lon)
+    h = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(min(1.0, math.sqrt(h)))
+
+
+def poll_loop():
+    global _last_point
+    while True:
+        try:
+            phys = kismet_get("/phy/all_phys.json")
+            if isinstance(phys, dict):
+                phys = phys.get("phys", []) or list(phys.values())
+            wifi, ble, bt, other = _count_phys(phys)
+
+            loc = kismet_get("/gps/location.json")
+            fix = int(loc.get("kismet.common.location.fix", 0) or 0)
+            geo = loc.get("kismet.common.location.geopoint")  # [lon, lat]
+            lat = lon = None
+            if isinstance(geo, (list, tuple)) and len(geo) == 2:
+                lon, lat = float(geo[0]), float(geo[1])
+            else:
+                lat = loc.get("kismet.common.location.lat")
+                lon = loc.get("kismet.common.location.lon")
+                lat = float(lat) if lat not in (None, 0) else None
+                lon = float(lon) if lon not in (None, 0) else None
+            speed_ms = float(loc.get("kismet.common.location.speed", 0) or 0)
+
+            with _lock:
+                state["online"] = True
+                state["error"] = ""
+                state["wifi"] = wifi
+                state["ble"] = ble
+                state["bt"] = bt
+                state["bluetooth"] = ble + bt
+                state["other"] = other
+                state["gps_fix"] = fix
+                state["gps_active"] = fix >= 2 and lat is not None
+                state["lat"] = lat
+                state["lon"] = lon
+                state["speed_mph"] = round(speed_ms * 2.2369363, 1)
+                state["updated"] = int(time.time())
+
+                # Accumulate distance between successive valid fixes.
+                if state["gps_active"] and lat is not None:
+                    if _last_point is not None:
+                        d = haversine_miles(_last_point[0], _last_point[1], lat, lon)
+                        # Ignore GPS jitter (<2 m) and glitch jumps (>0.5 mi/poll).
+                        if 0.00124 < d < 0.5:
+                            state["miles"] = round(state["miles"] + d, 3)
+                    _last_point = (lat, lon)
+                else:
+                    _last_point = None
+            save_state()
+        except urllib.error.HTTPError as e:
+            with _lock:
+                state["online"] = False
+                if e.code in (401, 403):
+                    state["error"] = "Kismet auth failed -- set KISMET_USER / KISMET_PASS"
+                else:
+                    state["error"] = f"Kismet HTTP {e.code}"
+        except Exception as e:
+            with _lock:
+                state["online"] = False
+                state["error"] = f"Kismet not reachable ({e.__class__.__name__})"
+        time.sleep(POLL_SECONDS)
+
+
+# ---------------------------------------------------------------------------
+# HTTP server
+# ---------------------------------------------------------------------------
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):  # quiet
+        pass
+
+    def _send(self, code, body, ctype="application/json"):
+        data = body.encode() if isinstance(body, str) else body
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        if self.path == "/api/reset":
+            with _lock:
+                state["miles"] = 0.0
+            save_state()
+            self._send(200, json.dumps({"ok": True}))
+        else:
+            self._send(404, json.dumps({"error": "not found"}))
+
+    def do_GET(self):
+        if self.path == "/" or self.path == "/index.html":
+            try:
+                with open(os.path.join(HERE, "index.html"), "rb") as fh:
+                    self._send(200, fh.read(), "text/html; charset=utf-8")
+            except FileNotFoundError:
+                self._send(500, "index.html missing", "text/plain")
+        elif self.path.startswith("/api/stats"):
+            with _lock:
+                self._send(200, json.dumps(dict(state, kismet_url=KISMET_URL)))
+        else:
+            self._send(404, json.dumps({"error": "not found"}))
+
+
+def main():
+    load_state()
+    t = threading.Thread(target=poll_loop, daemon=True)
+    t.start()
+    srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
+    print(f"Wardrive display: http://localhost:{LISTEN_PORT}")
+    print(f"Polling Kismet at {KISMET_URL} every {POLL_SECONDS}s")
+    if not KISMET_USER:
+        print("NOTE: KISMET_USER/KISMET_PASS not set -- the API may reject requests.")
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nbye")
+
+
+if __name__ == "__main__":
+    main()
