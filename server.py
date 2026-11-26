@@ -747,6 +747,12 @@ class Handler(BaseHTTPRequestHandler):
                         "fix": state["gps_fix"], "miles": state["miles"],
                         "speed_mph": state["speed_mph"]}
             self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/gps"):
+            body = SKY.details()
+            with _lock:
+                body["kismet"] = {"fix": state["gps_fix"], "lat": state["lat"], "lon": state["lon"],
+                                  "speed_mph": state["speed_mph"], "active": state["gps_active"]}
+            self._send(200, json.dumps(body))
         elif self.path.startswith("/api/map-devices"):
             with _lock:
                 online = state["online"]

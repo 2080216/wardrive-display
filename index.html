@@ -163,6 +163,37 @@
          box-shadow:0 0 0 0 color-mix(in srgb,var(--miles) 70%,transparent);animation:ping 1.6s infinite}
   @keyframes ping{to{box-shadow:0 0 0 14px transparent}}
 
+  /* GPS details window */
+  dialog.gpsdlg{width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;--accent:var(--gps)}
+  .gpshead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--edge);
+           position:sticky;top:0;background:var(--panel);z-index:2}
+  .gpshead h2{margin:0;color:var(--gps);font-size:14px;letter-spacing:.12em}
+  .gpshead .xbtn{margin-left:auto;font-size:16px;line-height:1;padding:4px 10px}
+  .gpsgrid{display:grid;grid-template-columns:minmax(240px,340px) 1fr;gap:18px;padding:16px}
+  @media (max-width:700px){ .gpsgrid{grid-template-columns:1fr} }
+  .skyplot{width:100%;height:auto;display:block}
+  .skyplot .ring{fill:none;stroke:#2a2a2f;stroke-width:.6}
+  .skyplot .axis{stroke:#2a2a2f;stroke-width:.5}
+  .skyplot .card{fill:var(--dim);font-size:7px;font-weight:700;text-anchor:middle;dominant-baseline:middle}
+  .skyplot .elv{fill:#55555c;font-size:5px}
+  .skyplot .sid{fill:var(--dim);font-size:5.5px;font-weight:700}
+  .skyplot .sid.used{fill:var(--ink)}
+  .skyleg{display:flex;gap:12px;justify-content:center;color:var(--dim);font-size:11px;margin-top:6px}
+  .skyleg i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+  .gpsinfo{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;align-content:start}
+  .gi{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;min-width:0}
+  .gi span{display:block;color:var(--dim);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .gi b{display:block;font-size:16px;font-variant-numeric:tabular-nums;margin-top:2px;overflow-wrap:anywhere}
+  .gi small{display:block;color:var(--dim);font-size:11px;margin-top:1px}
+  .gi.wide{grid-column:1 / -1}
+  .gi a{color:var(--wifi);font-size:12px}
+  .gpsnote{padding:0 16px 10px;color:var(--dim);font-size:12.5px}
+  .gpssats{padding:0 16px 16px}
+  .gpssats .btitle{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin:4px 0 6px}
+  .lockb{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;
+         background:color-mix(in srgb,var(--miles) 16%,transparent);color:var(--miles)}
+  .lockb.seen{background:var(--panel2);color:var(--dim);border:1px solid var(--edge)}
+
   /* GPS satellites */
   .gpsmid{display:flex;flex-direction:column;gap:10px;min-width:0}
   .gpsrow{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
@@ -192,7 +223,7 @@
       border:1px solid rgba(255,255,255,.07);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
   .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0}
-  .ad .aname{font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
+  .ad .aname{color:var(--dim);font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
   .ad .aname .k{color:var(--accent);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
   .ad .astat{color:var(--dim);font-size:10px;line-height:1.25;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ad .astat.on{color:var(--miles)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
@@ -220,6 +251,7 @@
   .bars.b2 i:nth-child(-n+2){background:var(--gps)}
   .bars.b3 i:nth-child(-n+3){background:var(--miles)}
   .bars.b4 i:nth-child(-n+4){background:var(--miles)}
+  .ad .sig b{color:var(--dim)}
   .ad .sig{gap:4px;margin-top:1px;font-size:9.5px;line-height:1.2}
   .ad .bars{height:9px;gap:1px} .ad .bars i{width:2.5px}
   .adnote{color:var(--dim);font-size:11px;align-self:center}
@@ -328,13 +360,14 @@
       <div><span class="num" id="miles">0.0</span></div>
       <div class="foot"><span><span id="speed">0</span> mph current</span><span class="more">View map ›</span></div>
     </div>
-    <div class="tile gps" id="gpsTile">
+    <div class="tile gps click" id="gpsTile" role="button" tabindex="0" aria-haspopup="dialog"
+         title="Show GPS details">
       <div class="label"><span class="ic"></span>GPS</div>
       <div class="gpsmid">
         <div class="gpsrow"><span class="pill" id="gpsPill">NO FIX</span><span class="satcount" id="satCount"></span></div>
         <div id="sky"></div>
       </div>
-      <div class="foot" id="coords">—</div>
+      <div class="foot"><span id="coords">—</span><span class="more">Details ›</span></div>
     </div>
   </div>
 
@@ -376,6 +409,18 @@
       </span>
     </div>
     <div id="mapBox"><div id="map" class="dark"></div><div class="mapmsg" id="mapMsg" hidden></div></div>
+  </dialog>
+
+  <dialog class="gpsdlg" id="gpsDlg" aria-labelledby="gpsTitle">
+    <div class="gpshead"><h2 id="gpsTitle">GPS</h2><span class="pill" id="gpsDlgPill">NO FIX</span>
+      <button class="xbtn" id="gpsClose" aria-label="Close">×</button></div>
+    <div class="gpsgrid">
+      <div><svg class="skyplot" id="skyPlot" viewBox="-115 -115 230 230" role="img" aria-label="Sky plot of satellites"></svg>
+        <div class="skyleg"><span><i style="background:var(--miles)"></i>locked</span><span><i style="background:#55555c"></i>seen</span><span>size = signal</span></div></div>
+      <div class="gpsinfo" id="gpsInfo"></div>
+    </div>
+    <div class="gpsnote" id="gpsNote" hidden></div>
+    <div class="gpssats" id="gpsSats"></div>
   </dialog>
 
   <dialog class="btdlg" id="devDlg" aria-labelledby="devTitle">
@@ -741,6 +786,87 @@ for(const [btn, key] of [["lyWifi","wifi"],["lyBt","bt"]]){
     $(btn).setAttribute("aria-pressed", on);
   };
 }
+
+// --- GPS details window ----------------------------------------------------------
+const gpsDlg = $("gpsDlg");
+let gpsTimer = null;
+const COMPASS = ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"];
+const dopWord = d => d == null ? "" : d <= 1 ? "ideal" : d <= 2 ? "excellent" : d <= 5 ? "good" : d <= 10 ? "moderate" : d <= 20 ? "fair" : "poor";
+function skyPlot(sats){
+  let g = "";
+  for(const el of [0, 30, 60]) g += `<circle class="ring" r="${(90-el)/90*100}"/>`;
+  g += `<line class="axis" x1="-100" y1="0" x2="100" y2="0"/><line class="axis" x1="0" y1="-100" x2="0" y2="100"/>`;
+  g += `<text class="elv" x="2" y="-64">30°</text><text class="elv" x="2" y="-31">60°</text>`;
+  for(const [t,x,y] of [["N",0,-108],["E",108,0],["S",0,108],["W",-108,0]]) g += `<text class="card" x="${x}" y="${y}">${t}</text>`;
+  // weakest first so strong/locked dots draw on top
+  for(const t of [...sats].sort((a,b) => (a.used - b.used) || ((a.snr||0) - (b.snr||0)))){
+    if(t.el == null || t.az == null || t.el < 0) continue;
+    const r = (90 - t.el) / 90 * 100, a = t.az * Math.PI / 180;
+    const x = r * Math.sin(a), y = -r * Math.cos(a);
+    const size = 2.5 + Math.min(50, t.snr || 0) / 50 * 4;
+    const fill = t.used ? "var(--miles)" : t.snr ? "#55555c" : "none";
+    g += `<g><title>${esc(t.id)} (${esc(t.system)}) · ${t.snr == null ? "no signal" : t.snr + " dB-Hz"} · elev ${t.el}° az ${t.az}°${t.used ? " · LOCKED" : ""}</title>
+      <circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${size.toFixed(1)}" fill="${fill}" stroke="${t.used ? "#000" : "#55555c"}" stroke-width=".6"/>
+      <text class="sid${t.used ? " used" : ""}" x="${(x + size + 1.5).toFixed(1)}" y="${(y + 2).toFixed(1)}">${esc(t.id)}</text></g>`;
+  }
+  return g;
+}
+function gi(label, value, sub, cls){
+  return `<div class="gi${cls ? " " + cls : ""}"><span>${label}</span><b>${value}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+}
+async function loadGps(){
+  let j;
+  try{ j = await (await fetch("/api/gps", {cache:"no-store"})).json(); }catch(e){ return; }
+  const t = j.tpv || {}, k = j.kismet || {}, dop = j.dop || {};
+  const mode = t.mode || (k.active ? k.fix : 0);
+  const pill = $("gpsDlgPill");
+  pill.textContent = mode >= 3 ? "3D FIX" : mode === 2 ? "2D FIX" : "NO FIX";
+  pill.style.color = mode >= 2 ? "var(--miles)" : "var(--bad)";
+  pill.style.background = `color-mix(in srgb,${mode >= 2 ? "var(--miles)" : "var(--bad)"} 18%,transparent)`;
+  $("skyPlot").innerHTML = skyPlot(j.sats || []);
+  const lat = t.lat ?? (k.active ? k.lat : null), lon = t.lon ?? (k.active ? k.lon : null);
+  const alt = t.altMSL ?? t.alt ?? t.altHAE;
+  const spd = mode < 2 ? null : t.speed != null ? t.speed * 2.2369363 : k.speed_mph;
+  const acc = t.eph ?? (t.epx != null && t.epy != null ? Math.max(t.epx, t.epy) : null);
+  const head = t.track != null && (spd || 0) > 1 ? `${Math.round(t.track)}° ${COMPASS[Math.round(t.track / 22.5) % 16]}` : "—";
+  const osm = lat != null ? `<a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}" target="_blank" rel="noopener">Open in OpenStreetMap ↗</a>` : "";
+  const when = t.time ? new Date(t.time) : null;
+  const dev = (j.devices || [])[0];
+  $("gpsInfo").innerHTML =
+    gi("Position", lat != null ? `${lat.toFixed(6)}, ${lon.toFixed(6)}` : "—", osm, "wide") +
+    gi("Altitude", alt != null ? `${fmt(Math.round(alt * 3.28084))} ft` : "—", alt != null ? `${alt.toFixed(1)} m above sea level` : "") +
+    gi("Speed", spd != null ? `${spd.toFixed(1)} mph` : "—", t.climb ? `climb ${(t.climb * 196.85).toFixed(0)} ft/min` : "") +
+    gi("Heading", head, "") +
+    gi("Accuracy", acc != null ? `± ${fmt(Math.round(acc * 3.28084))} ft` : "—", acc != null ? `horizontal, ~95% (${acc.toFixed(1)} m)` : "") +
+    gi("Satellites", j.seen ? `${j.used} / ${j.seen}` : "—", j.seen ? "locked / seen" : "") +
+    gi("HDOP", dop.hdop != null ? dop.hdop.toFixed(2) : "—", dopWord(dop.hdop)) +
+    gi("PDOP", dop.pdop != null ? dop.pdop.toFixed(2) : "—", dopWord(dop.pdop)) +
+    gi("GPS time", when && !isNaN(when) ? when.toLocaleTimeString() : "—", when && !isNaN(when) ? when.toLocaleDateString() : "") +
+    gi("Receiver", dev ? esc(dev.path) : "—", dev ? esc([dev.driver, dev.subtype || dev.subtype1, dev.bps ? dev.bps + " baud" : ""].filter(Boolean).join(" · ")) : "", "wide");
+  const note = !j.gpsd ? "gpsd isn't running, so only Kismet's position is shown — no satellite details."
+    : !j.receiver ? "No GPS receiver is connected to gpsd. Plug one in and it will appear here."
+    : !j.seen ? "Receiver connected — searching for satellites. This can take a minute or two outside with a clear view of the sky." : "";
+  $("gpsNote").textContent = note; $("gpsNote").hidden = !note;
+  const sats = j.sats || [];
+  $("gpsSats").innerHTML = sats.length ? `<div class="btitle">Satellites (${sats.length})</div>
+    <table class="bttable"><thead><tr><th>Satellite</th><th>System</th><th class="nc">Signal</th>
+      <th class="nc">Elevation</th><th class="nc">Azimuth</th><th>Status</th></tr></thead><tbody>` +
+    sats.map(t => `<tr><td><b>${esc(t.id)}</b></td><td>${esc(t.system)}</td>
+      <td class="nc">${t.snr != null ? t.snr + " dB-Hz" : '<span class="dim">—</span>'}</td>
+      <td class="nc">${t.el != null ? t.el + "°" : "—"}</td><td class="nc">${t.az != null ? Math.round(t.az) + "°" : "—"}</td>
+      <td><span class="lockb${t.used ? "" : " seen"}">${t.used ? "Locked" : "Seen"}</span></td></tr>`).join("") +
+    `</tbody></table>` : "";
+}
+function openGps(){ gpsDlg.showModal(); loadGps(); clearInterval(gpsTimer); gpsTimer = setInterval(loadGps, 2000); }
+$("gpsTile").addEventListener("click", openGps);
+$("gpsTile").addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openGps(); } });
+$("gpsClose").onclick = () => gpsDlg.close();
+gpsDlg.addEventListener("close", () => clearInterval(gpsTimer));
+gpsDlg.addEventListener("click", ev => {
+  if(ev.target !== gpsDlg) return;
+  const r = gpsDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) gpsDlg.close();
+});
 
 function renderSky(k){
   const box = $("sky"), cnt = $("satCount");

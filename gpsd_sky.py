@@ -68,6 +68,10 @@ class Sky:
         self.sats = []
         self.mode = 0          # gpsd TPV mode: 0/1 no fix, 2 = 2D, 3 = 3D
         self.updated = 0.0
+        self.tpv = {}          # latest position report (for the GPS details window)
+        self.tpv_time = 0.0
+        self.dop = {}          # dilution of precision from SKY
+        self.device_info = {}  # path -> {driver, subtype, bps}
 
     def snapshot(self):
         with self.lock:
@@ -94,19 +98,48 @@ class Sky:
         with self.lock:
             if cls == "DEVICES":
                 self.devices = [d.get("path", "") for d in msg.get("devices") or []]
+                for d in msg.get("devices") or []:
+                    self._device(d)
             elif cls == "DEVICE":
                 path = msg.get("path", "")
                 if msg.get("activated") == 0:
                     self.devices = [d for d in self.devices if d != path]
-                elif path and path not in self.devices:
-                    self.devices.append(path)
+                elif path:
+                    if path not in self.devices:
+                        self.devices.append(path)
+                    self._device(msg)
             elif cls == "TPV":
                 self.mode = int(msg.get("mode") or 0)
-            elif cls == "SKY" and "satellites" in msg:
-                # Some receivers send SKY with only DOPs in between full
-                # reports; only a report with a satellite list replaces ours.
-                self.sats = [_sat_row(s) for s in msg["satellites"] if isinstance(s, dict)]
-                self.updated = time.time()
+                keep = ("time", "lat", "lon", "altHAE", "altMSL", "alt", "speed", "track",
+                        "climb", "eph", "epx", "epy", "epv", "eps")
+                self.tpv = {k: msg[k] for k in keep if k in msg}
+                self.tpv["mode"] = self.mode
+                self.tpv_time = time.time()
+            elif cls == "SKY":
+                dop = {k: msg[k] for k in ("hdop", "vdop", "pdop", "gdop", "tdop") if k in msg}
+                if dop:
+                    self.dop = dop
+                if "satellites" in msg:
+                    # Some receivers send SKY with only DOPs in between full
+                    # reports; only a report with a satellite list replaces ours.
+                    self.sats = [_sat_row(s) for s in msg["satellites"] if isinstance(s, dict)]
+                    self.updated = time.time()
+
+    def _device(self, d):
+        info = self.device_info.setdefault(d.get("path", ""), {})
+        for k in ("driver", "subtype", "subtype1", "bps"):
+            if d.get(k):
+                info[k] = d[k]
+
+    def details(self):
+        """Everything for the GPS details window."""
+        snap = self.snapshot()
+        with self.lock:
+            fresh = self.tpv_time and time.time() - self.tpv_time < STALE_AFTER
+            snap["tpv"] = dict(self.tpv) if fresh else {}
+            snap["dop"] = dict(self.dop) if snap["seen"] else {}
+            snap["devices"] = [dict(self.device_info.get(p, {}), path=p) for p in self.devices]
+        return snap
 
     def _run_once(self):
         with socket.create_connection((self.host, self.port), timeout=10) as s:

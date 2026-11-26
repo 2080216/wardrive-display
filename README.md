@@ -151,6 +151,12 @@ green = locked, grey = seen but not used. Hover a bar for its elevation. This
 comes straight from gpsd (Kismet only passes on the position), so it works
 with any receiver gpsd supports.
 
+Click the GPS tile for the full details: a **sky plot** (where each satellite
+is overhead, green = locked, dot size = signal), position with an
+OpenStreetMap link, altitude, speed, heading, estimated accuracy (± ft),
+HDOP/PDOP with a plain-English rating, GPS time, the receiver gpsd is using,
+and a table of every satellite's signal, elevation, azimuth and status.
+
 ## Adapters strip
 
 The top of the dashboard lists every capture adapter: **WiFi** cards, **Bluetooth**
