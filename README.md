@@ -68,6 +68,20 @@ sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
 
 Then drop the `sudo` from `KISMET_ARGS`'s `kismet` call in the script.
 
+## Letting Stop kill Kismet
+
+The **Stop** button logs the drive, shuts down the display, and tries to stop
+Kismet too. Kismet runs as root, so this needs one narrow passwordless-sudo
+rule (only `pkill -x kismet`, nothing else):
+
+```bash
+sudo install -m0440 deploy/wardrive-kismet.sudoers /etc/sudoers.d/wardrive-kismet
+sudo visudo -c   # verify
+```
+
+Without it, Stop still works but reports *"Kismet NOT killed (no sudo rule)"*.
+Remove with `sudo rm /etc/sudoers.d/wardrive-kismet`.
+
 ## Config (env var or `[kismet]` in config.ini)
 
 | Setting        | Default                  | Meaning                         |

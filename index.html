@@ -159,11 +159,18 @@ $("pausebtn").onclick = async () => {
 };
 $("stopbtn").onclick = async () => {
   if(stopped) return;
-  if(!confirm("Stop the display? This logs the current drive and shuts the display server down.\n\n(Kismet keeps running — stop it in its own window.)")) return;
-  try{ await fetch("/api/stop",{method:"POST"}); }catch(e){}
+  if(!confirm("Stop the wardrive? This logs the current drive, stops Kismet, and shuts the display down.")) return;
+  let res = {};
+  try{ res = await (await fetch("/api/stop",{method:"POST"})).json(); }catch(e){}
   stopped = true;
   $("dot").className = "dot";
-  $("statustxt").textContent = "display stopped";
+  const k = res.kismet;
+  const msg = k === "killed" ? "stopped · Kismet killed"
+            : k === "not_running" ? "stopped · Kismet was not running"
+            : k === "no_sudo" ? "display stopped · Kismet NOT killed (no sudo rule)"
+            : "display stopped";
+  $("statustxt").textContent = msg;
+  if(k === "no_sudo") $("errbox").textContent = "Install deploy/wardrive-kismet.sudoers to let Stop kill Kismet.";
   setPausedUI(false);
 };
 

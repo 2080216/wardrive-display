@@ -1,0 +1,10 @@
+# Lets the wardrive display's Stop button kill Kismet without a password.
+# Scope is intentionally narrow: ONLY `pkill -x kismet` as root, nothing else.
+#
+# Install:
+#   sudo install -m0440 deploy/wardrive-kismet.sudoers /etc/sudoers.d/wardrive-kismet
+#   sudo visudo -c        # verify syntax
+#
+# Remove:
+#   sudo rm /etc/sudoers.d/wardrive-kismet
+file33 ALL=(root) NOPASSWD: /usr/bin/pkill -x kismet

@@ -28,6 +28,7 @@ import datetime
 import json
 import math
 import os
+import subprocess
 import threading
 import time
 import urllib.request
@@ -341,8 +342,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"ok": True, "paused": paused}))
         elif self.path == "/api/stop":
             row = log_drive("stop")
+            kismet = kill_kismet()
             threading.Thread(target=_shutdown_server, daemon=True).start()
-            self._send(200, json.dumps({"ok": True, "stopping": True, "logged": row is not None}))
+            self._send(200, json.dumps({
+                "ok": True, "stopping": True,
+                "logged": row is not None, "kismet": kismet,
+            }))
         else:
             self._send(404, json.dumps({"error": "not found"}))
 
@@ -360,6 +365,29 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps({"drives": read_drives(), "totals": drive_totals()}))
         else:
             self._send(404, json.dumps({"error": "not found"}))
+
+
+def kill_kismet():
+    """Kill Kismet via passwordless sudo. Returns a status string:
+    'killed', 'not_running', or 'no_sudo'.
+
+    Requires a sudoers rule (see deploy/wardrive-kismet.sudoers):
+        <user> ALL=(root) NOPASSWD: /usr/bin/pkill -x kismet
+    Uses 'sudo -n' so it never blocks on a password prompt.
+    """
+    try:
+        r = subprocess.run(
+            ["sudo", "-n", "/usr/bin/pkill", "-x", "kismet"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5,
+        )
+    except Exception:
+        return "no_sudo"
+    if r.returncode == 0:
+        return "killed"
+    err = (r.stderr or b"").decode(errors="ignore").lower()
+    if "password" in err or "not allowed" in err or "sudo:" in err:
+        return "no_sudo"
+    return "not_running"  # pkill exit 1 = nothing matched
 
 
 def _shutdown_server():
