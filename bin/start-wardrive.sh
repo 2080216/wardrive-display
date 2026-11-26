@@ -49,6 +49,10 @@ else
   WARDIR="$HOME/WARDRIVES"
   mkdir -p "$WARDIR"
   cd "$WARDIR" || true          # Kismet writes its logs into the cwd
+  # Clear a stale interface lock left by a crashed user run. A root-owned lock
+  # from a past `sudo kismet` can't be removed here -- run once, by hand:
+  #   sudo rm /tmp/.kismet_cap_linux_wifi_interface_lock
+  rm -f /tmp/.kismet_cap_linux_wifi_interface_lock 2>/dev/null || true
   echo "[*] Starting Kismet as $USER (logs -> $WARDIR) ..."
   kismet "${KISMET_ARGS[@]}"
 fi
