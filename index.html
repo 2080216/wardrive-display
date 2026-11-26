@@ -955,11 +955,18 @@ $("reset").onclick = async () => {
   if(confirm("Reset miles driven to 0?")){ await fetch("/api/reset",{method:"POST"}); tick(); }
 };
 $("logbtn").onclick = async () => {
-  const r = await fetch("/api/log-drive",{method:"POST"});
-  const d = await r.json();
-  if(!d.logged){ alert("Nothing to log yet — no devices seen."); return; }
-  const b = $("logbtn"); b.textContent = "Logged ✓";
-  setTimeout(() => { b.textContent = "Log drive"; }, 2000);
+  const b = $("logbtn");
+  if(b.disabled) return;  // a double-click must not log the drive twice
+  b.disabled = true;
+  let d = null;
+  try{ d = await (await fetch("/api/log-drive",{method:"POST"})).json(); }catch(e){}
+  if(!d || !d.logged){
+    b.disabled = false;
+    alert(d ? "Nothing to log yet — no devices seen." : "Couldn't reach the dashboard server.");
+    return;
+  }
+  b.textContent = "Logged ✓";
+  setTimeout(() => { b.textContent = "Log drive"; b.disabled = false; }, 2000);
 };
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));

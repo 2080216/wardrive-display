@@ -46,6 +46,9 @@ STATE_FILE = os.path.join(HERE, "state.json")
 TRACK_FILE = os.path.join(HERE, "track.json")
 DRIVES_LOG = os.path.join(HERE, "drives.csv")
 DRIVE_START = time.time()
+# The odometer (state["miles"]) persists across launches; a drive is logged
+# with only the miles added since this launch (or since Reset).
+_drive_start_miles = 0.0
 DRIVE_FIELDS = [
     "ended_at", "reason", "duration_min",
     "wifi_networks", "wifi_radios", "bluetooth", "ble", "bt", "miles",
@@ -163,12 +166,14 @@ _last_point = None  # (lat, lon) of previous valid fix, for distance accumulatio
 
 
 def load_state():
+    global _drive_start_miles
     try:
         with open(STATE_FILE) as fh:
             saved = json.load(fh)
         state["miles"] = float(saved.get("miles", 0.0))
     except Exception:
         pass
+    _drive_start_miles = state["miles"]
 
 
 def save_state():
@@ -244,10 +249,36 @@ def track_reset():
 
 
 _last_log_ts = 0.0
+_log_lock = threading.Lock()  # serialises writers so two requests can't both append
+DEDUPE_WINDOW = 60  # seconds: an identical row this soon after the last is a repeat
+_COUNT_FIELDS = DRIVE_FIELDS[3:]  # wifi_networks .. miles
+
+
+def _last_logged_row():
+    try:
+        with open(DRIVES_LOG, newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        return rows[-1] if rows else None
+    except (OSError, csv.Error):
+        return None
+
+
+def _is_repeat(row, last):
+    """True if `last` has the same counts as `row` and was logged moments ago."""
+    if not last:
+        return False
+    if any(str(last.get(f)) != str(row[f]) for f in _COUNT_FIELDS):
+        return False
+    try:
+        then = datetime.datetime.fromisoformat(last["ended_at"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return False
+    return 0 <= time.time() - then <= DEDUPE_WINDOW
 
 
 def log_drive(reason="manual"):
-    """Append the current totals to drives.csv. Skips empty drives."""
+    """Append the current totals to drives.csv. Skips empty drives and
+    repeats (e.g. a double-clicked Log drive), returning the existing row."""
     global _last_log_ts
     with _lock:
         if not state["updated"] or (state["wifi"] == 0 and state["bluetooth"] == 0):
@@ -261,19 +292,24 @@ def log_drive(reason="manual"):
             "bluetooth": state["bluetooth"],
             "ble": state["ble"],
             "bt": state["bt"],
-            "miles": round(state["miles"], 2),
+            "miles": round(max(0.0, state["miles"] - _drive_start_miles), 2),
         }
-    try:
-        new = not os.path.exists(DRIVES_LOG)
-        with open(DRIVES_LOG, "a", newline="") as fh:
-            w = csv.DictWriter(fh, fieldnames=DRIVE_FIELDS)
-            if new:
-                w.writeheader()
-            w.writerow(row)
-        _last_log_ts = time.time()
-        return row
-    except Exception:
-        return None
+    with _log_lock:
+        last = _last_logged_row()
+        if _is_repeat(row, last):
+            _last_log_ts = time.time()
+            return last
+        try:
+            new = not os.path.exists(DRIVES_LOG)
+            with open(DRIVES_LOG, "a", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=DRIVE_FIELDS)
+                if new:
+                    w.writeheader()
+                w.writerow(row)
+            _last_log_ts = time.time()
+            return row
+        except Exception:
+            return None
 
 
 def read_drives(limit=50):
@@ -760,7 +796,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if self.path == "/api/reset":
+            global _drive_start_miles
             with _lock:
+                # Keep this drive's distance so far; only the odometer restarts.
+                _drive_start_miles -= state["miles"]
                 state["miles"] = 0.0
             save_state()
             track_reset()  # the map's route follows the odometer
