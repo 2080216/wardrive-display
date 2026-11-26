@@ -6,14 +6,14 @@
 <title>Wardrive Display</title>
 <style>
   :root{
-    --bg:#0a0e14; --panel:#121823; --panel2:#0e141d; --edge:#1f2a38;
+    --bg:#000000; --panel:#121823; --panel2:#0e141d; --edge:#1f2a38;
     --ink:#e6edf3; --dim:#7d8da3;
     --wifi:#3da5ff; --bt:#9b7bff; --miles:#2fe08a; --gps:#ffce54; --bad:#ff5c6c;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   html,body{height:100%}
   body{
-    background:radial-gradient(1200px 700px at 50% -10%,#121b29 0%,var(--bg) 60%);
+    background:var(--bg);
     color:var(--ink);
     font-family:"Segoe UI",Roboto,system-ui,sans-serif;
     min-height:100%;
@@ -66,18 +66,133 @@
   .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
   @media (max-width:540px){ header{gap:10px} .controls{order:3;width:100%;justify-content:center} }
   .err{color:var(--bad)}
-  .history{background:linear-gradient(180deg,var(--panel),var(--panel2));border:1px solid var(--edge);
-           border-radius:14px;padding:14px 16px}
-  .history .htitle{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:8px}
+  .rankdlg .htitle{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
   table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
   th{text-align:right;color:var(--dim);font-weight:600;padding:4px 8px;border-bottom:1px solid var(--edge)}
   th:first-child,td:first-child{text-align:left}
   td{padding:5px 8px;border-bottom:1px solid #141c27}
   tbody tr:last-child td{border-bottom:none}
-  td.wifi{color:var(--wifi)} td.bt{color:var(--bt)} td.mi{color:var(--miles)}
-  tfoot td{border-top:2px solid var(--edge);border-bottom:none;font-weight:800;padding-top:8px}
-  .hnote{color:var(--dim);font-size:11px;margin-top:8px;opacity:.75}
   @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
+  /* GPS satellites */
+  .gpsmid{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .gpsrow{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .satcount{font-size:clamp(22px,4vw,34px);font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+  .satcount .lk{color:var(--miles)} .satcount .of{color:var(--dim);font-size:.55em;font-weight:600}
+  .satsys{color:var(--dim);font-size:12px;display:flex;gap:4px 12px;flex-wrap:wrap}
+  .satsys b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .sats{display:flex;align-items:flex-end;gap:3px;height:92px;min-width:0;overflow:hidden}
+  .sat{flex:1 1 0;min-width:12px;max-width:30px;display:flex;flex-direction:column;align-items:stretch;height:100%}
+  .sat .col{flex:1;display:flex;align-items:flex-end}
+  .sat .b{width:100%;border-radius:3px 3px 1px 1px;background:var(--edge);min-height:3px}
+  .sat.used .b{background:var(--miles);box-shadow:0 0 8px color-mix(in srgb,var(--miles) 45%,transparent)}
+  .sat .id{font-size:9.5px;color:var(--dim);text-align:center;margin-top:3px;white-space:nowrap;overflow:hidden;
+           font-variant-numeric:tabular-nums}
+  .sat.used .id{color:var(--ink);font-weight:700}
+  .satleg{display:flex;gap:12px;color:var(--dim);font-size:11px}
+  .satleg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+  .satnote{color:var(--dim);font-size:12.5px}
+
+  /* Adapters */
+  .adapters{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
+  .adapters .alabel{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+                    align-self:center;margin-right:2px}
+  .ad{--accent:var(--dim);display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,var(--panel),var(--panel2));
+      border:1px solid var(--edge);border-left:3px solid var(--accent);border-radius:12px;padding:8px 10px 8px 12px;min-width:0}
+  .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.other{--accent:var(--dim)}
+  .ad .ainfo{min-width:0}
+  .ad .aname{font-weight:800;font-size:14px;display:flex;align-items:center;gap:7px}
+  .ad .aname .k{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .ad .astat{color:var(--dim);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ad .astat.on{color:var(--miles)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
+  .ad .sdot{width:8px;height:8px;border-radius:50%;background:var(--edge);flex:none}
+  .ad .sdot.on{background:var(--miles);box-shadow:0 0 8px var(--miles)}
+  .ad .sdot.bad{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+  .switch{all:unset;cursor:pointer;width:38px;height:22px;border-radius:999px;background:var(--edge);
+          position:relative;flex:none;transition:background .15s}
+  .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;
+          background:var(--dim);transition:transform .15s,background .15s}
+  .switch[aria-checked=true]{background:color-mix(in srgb,var(--accent) 45%,var(--edge))}
+  .switch[aria-checked=true]::after{transform:translateX(16px);background:var(--ink)}
+  .switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .switch[disabled]{cursor:not-allowed;opacity:.4}
+  .switch.busy::after{animation:pulse .8s infinite alternate}
+  @keyframes pulse{to{opacity:.3}}
+  .sig{display:flex;align-items:center;gap:7px;margin-top:4px;font-size:11.5px;color:var(--dim);
+       font-variant-numeric:tabular-nums;white-space:nowrap}
+  .sig b{color:var(--ink);font-weight:700}
+  .bars{display:inline-flex;align-items:flex-end;gap:2px;height:14px;flex:none}
+  .bars i{width:4px;border-radius:1px;background:var(--edge)}
+  .bars i:nth-child(1){height:25%} .bars i:nth-child(2){height:50%}
+  .bars i:nth-child(3){height:75%} .bars i:nth-child(4){height:100%}
+  .bars.b1 i:nth-child(-n+1){background:var(--bad)}
+  .bars.b2 i:nth-child(-n+2){background:var(--gps)}
+  .bars.b3 i:nth-child(-n+3){background:var(--miles)}
+  .bars.b4 i:nth-child(-n+4){background:var(--miles)}
+  .adnote{color:var(--dim);font-size:12px;align-self:center}
+  .adnote.err{color:var(--bad)}
+  @media (max-width:540px){ .ad{flex:1 1 100%} .ad .astat{max-width:none} }
+
+  /* Rankings */
+  dialog.rankdlg{width:min(1100px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;
+                 padding:14px 16px 16px;background:linear-gradient(180deg,var(--panel),var(--panel2))}
+  .rhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .rhead button{padding:5px 12px;font-size:12px}
+  .rhead .xbtn{font-size:16px;line-height:1;padding:4px 10px}
+  #rankbtn{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 45%,var(--edge))}
+  #rankbtn:hover{border-color:var(--gps)}
+  .rgrid{display:grid;gap:12px;grid-template-columns:repeat(3,minmax(0,1fr))}
+  @media (max-width:900px){ .rgrid{grid-template-columns:1fr} }
+  .site{border:1px solid var(--edge);border-radius:12px;padding:12px 14px;background:var(--panel2);
+        position:relative;overflow:hidden;min-width:0}
+  .site::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent)}
+  .site.wigle{--accent:var(--wifi)} .site.wdgwars{--accent:var(--bad)} .site.wardrift{--accent:var(--bt)}
+  .site .sname{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .site .sname .sbtn{all:unset;cursor:pointer;color:var(--accent);font-weight:800;letter-spacing:.12em;
+                 text-transform:uppercase;font-size:13px;display:inline-flex;align-items:center;gap:6px;
+                 border-radius:6px;padding:2px 4px;margin:-2px -4px}
+  .site .sname .sbtn:hover,.site .sname .sbtn:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+  .site .sname .sbtn::after{content:"▾";font-size:10px;opacity:.7}
+  .site.off .sname .sbtn::after{content:"+ add";font-size:10px;letter-spacing:.06em;text-transform:none;
+                 border:1px solid currentColor;border-radius:999px;padding:0 6px;opacity:.9}
+  .menu{position:fixed;z-index:20;background:var(--panel);border:1px solid var(--edge);border-radius:10px;
+        padding:4px;min-width:190px;box-shadow:0 10px 30px #0008}
+  .menu button,.menu a{display:block;width:100%;text-align:left;background:none;border:0;border-radius:7px;
+        color:var(--ink);padding:8px 10px;font-size:13px;text-decoration:none;letter-spacing:0;cursor:pointer}
+  .menu button:hover,.menu a:hover{background:var(--panel2);color:var(--ink)}
+  .menu .danger{color:var(--bad)}
+  dialog{margin:auto;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:14px;
+         padding:18px 20px;width:min(380px,calc(100vw - 32px))}
+  dialog::backdrop{background:#000a}
+  dialog h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
+  dialog .klink{font-size:12.5px;color:var(--wifi)}
+  dialog label{display:block;color:var(--dim);font-size:12px;letter-spacing:.06em;margin:12px 0 4px}
+  dialog input{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--edge);
+         border-radius:8px;padding:8px 10px;font:inherit;font-size:14px}
+  dialog input:focus{outline:none;border-color:var(--wifi)}
+  dialog .note{color:var(--dim);font-size:11.5px;margin-top:10px}
+  dialog .derr{color:var(--bad);font-size:12.5px;margin-top:10px;min-height:16px}
+  dialog .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  dialog .acts .save{color:var(--ink);border-color:var(--wifi)}
+  .site .who{color:var(--ink);font-weight:600;font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .chips{display:flex;gap:8px;margin:10px 0 8px;flex-wrap:wrap}
+  .chip{flex:1;min-width:70px;background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:6px 8px}
+  .chip b{display:block;font-size:22px;font-weight:800;color:var(--accent);font-variant-numeric:tabular-nums;line-height:1.1}
+  .chip span{color:var(--dim);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+  .chip small{display:block;font-size:11px;color:var(--dim)}
+  .chip small.up{color:var(--miles)} .chip small.down{color:var(--bad)}
+  .sstats{display:flex;flex-wrap:wrap;gap:4px 12px;color:var(--dim);font-size:12px;margin-bottom:6px}
+  .sstats b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .site .sub2{color:var(--dim);font-size:12px;margin-bottom:6px}
+  .site table{font-size:12.5px}
+  .site td{padding:3px 6px}
+  .site td.r{color:var(--dim);width:48px}
+  .site td.n{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:0;width:100%}
+  .site td.v{text-align:right}
+  .site tr.me td{color:var(--accent);font-weight:800}
+  .site .btitle{color:var(--dim);font-size:11px;letter-spacing:.1em;text-transform:uppercase;margin:6px 0 2px}
+  .site .msg{color:var(--dim);font-size:12.5px;margin-top:8px}
+  .site .msg.err{color:var(--bad)}
+  .site.off{opacity:.7} .site.off::before{background:var(--edge)}
 </style>
 </head>
 <body>
@@ -91,6 +206,11 @@
     </div>
     <div class="status"><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
   </header>
+
+  <div class="adapters" id="adapters">
+    <span class="alabel">Adapters</span>
+    <span class="adnote">scanning…</span>
+  </div>
 
   <div class="grid">
     <div class="tile wifi">
@@ -110,7 +230,10 @@
     </div>
     <div class="tile gps" id="gpsTile">
       <div class="label"><span class="ic"></span>GPS</div>
-      <div><span class="pill" id="gpsPill">NO FIX</span></div>
+      <div class="gpsmid">
+        <div class="gpsrow"><span class="pill" id="gpsPill">NO FIX</span><span class="satcount" id="satCount"></span></div>
+        <div id="sky"></div>
+      </div>
       <div class="foot" id="coords">—</div>
     </div>
   </div>
@@ -122,20 +245,35 @@
     <span style="margin-left:auto;display:flex;gap:8px">
       <button id="logbtn">Log drive</button>
       <button id="reset">Reset miles</button>
+      <button id="rankbtn" aria-haspopup="dialog">Rankings</button>
     </span>
   </div>
 
-  <div id="historyWrap" class="history" hidden>
-    <div class="htitle">Drive log</div>
-    <table id="histtable">
-      <thead><tr>
-        <th>Ended</th><th>WiFi</th><th>BT</th><th>Miles</th><th>Dur</th>
-      </tr></thead>
-      <tbody id="histbody"></tbody>
-      <tfoot id="histfoot"></tfoot>
-    </table>
-    <div class="hnote">Totals are the sum of logged drives (networks seen on multiple drives count each time).</div>
-  </div>
+  <dialog class="rankdlg" id="rankDlg" aria-labelledby="rankTitle">
+    <div class="rhead">
+      <div class="htitle" id="rankTitle">Rankings</div>
+      <span style="display:flex;gap:10px;align-items:center">
+        <span class="foot" id="rankAge"></span>
+        <button id="rankRefresh">Refresh</button>
+        <button class="xbtn" id="rankClose" aria-label="Close rankings">×</button>
+      </span>
+    </div>
+    <div class="rgrid" id="rankGrid"></div>
+    <div class="menu" id="siteMenu" hidden></div>
+  </dialog>
+  <dialog id="acctDlg">
+    <form id="acctForm" method="dialog">
+      <h2 id="acctTitle">Account</h2>
+      <a class="klink" id="acctLink" href="#" target="_blank" rel="noopener"></a>
+      <div id="acctFields"></div>
+      <div class="note">Saved to config.ini on this computer. Secrets are never shown again.</div>
+      <div class="derr" id="acctErr"></div>
+      <div class="acts">
+        <button type="button" id="acctCancel">Cancel</button>
+        <button type="submit" class="save" id="acctSave">Save</button>
+      </div>
+    </form>
+  </dialog>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -203,6 +341,8 @@ async function tick(){
       $("coords").textContent = online ? "waiting for satellites…" : "—";
     }
 
+    renderSky(s.sky);
+
     if(s.updated){
       const age = Math.max(0, Math.round(Date.now()/1000 - s.updated));
       $("age").textContent = age<2 ? "just now" : age+"s ago";
@@ -213,6 +353,27 @@ async function tick(){
     $("statustxt").textContent = "display server unreachable";
   }
 }
+function renderSky(k){
+  const box = $("sky"), cnt = $("satCount");
+  if(!k || !k.gpsd){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">gpsd not running — no satellite data</div>`; return; }
+  if(!k.receiver && !k.seen){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">No GPS receiver connected to gpsd</div>`; return; }
+  if(!k.seen){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">Receiver connected · searching for satellites…</div>`; return; }
+  cnt.innerHTML = `<span class="lk">${k.used}</span><span class="of"> locked / ${k.seen} seen</span>`;
+  const sys = Object.entries(k.by_system||{}).sort((a,b) => b[1].seen - a[1].seen)
+    .map(([n,v]) => `<span>${esc(n)} <b>${v.used}/${v.seen}</b></span>`).join("");
+  const bars = (k.sats||[]).slice(0, 32).map(t => {
+    const h = t.snr == null ? 0 : Math.max(4, Math.min(100, t.snr / 50 * 100));
+    const tip = `${t.id} (${t.system}) · ${t.snr == null ? "no signal" : t.snr + " dB-Hz"}` +
+                (t.el != null ? ` · elev ${t.el}°` : "") + (t.used ? " · LOCKED (used in fix)" : " · seen, not used");
+    return `<div class="sat${t.used ? " used" : ""}" title="${esc(tip)}">
+      <div class="col"><div class="b" style="height:${h}%"></div></div><div class="id">${esc(t.id)}</div></div>`;
+  }).join("");
+  box.innerHTML = `<div class="satsys">${sys}</div>
+    <div class="sats" role="img" aria-label="${k.used} of ${k.seen} satellites locked">${bars}</div>
+    <div class="satleg"><span><i style="background:var(--miles)"></i>locked (used in fix)</span>
+      <span><i style="background:var(--edge)"></i>seen</span><span>bar = signal (dB-Hz)</span></div>`;
+}
+
 $("reset").onclick = async () => {
   if(confirm("Reset miles driven to 0?")){ await fetch("/api/reset",{method:"POST"}); tick(); }
 };
@@ -220,38 +381,225 @@ $("logbtn").onclick = async () => {
   const r = await fetch("/api/log-drive",{method:"POST"});
   const d = await r.json();
   if(!d.logged){ alert("Nothing to log yet — no devices seen."); return; }
-  loadDrives();
+  const b = $("logbtn"); b.textContent = "Logged ✓";
+  setTimeout(() => { b.textContent = "Log drive"; }, 2000);
 };
 
-async function loadDrives(){
-  try{
-    const r = await fetch("/api/drives",{cache:"no-store"});
-    const j = await r.json();
-    const d = j.drives || [], t = j.totals || {};
-    const wrap = $("historyWrap"), body = $("histbody");
-    if(!d.length){ wrap.hidden = true; return; }
-    wrap.hidden = false;
-    $("histfoot").innerHTML = `<tr>
-      <td>All drives (${t.count||0})</td>
-      <td class="wifi">${fmt(t.wifi||0)}</td>
-      <td class="bt">${fmt(t.bluetooth||0)}</td>
-      <td class="mi">${Number(t.miles||0).toFixed(1)}</td>
-      <td></td></tr>`;
-    body.innerHTML = d.map(row => {
-      const when = (row.ended_at||"").replace("T"," ").slice(0,16);
-      return `<tr>
-        <td>${when}</td>
-        <td class="wifi">${fmt(row.wifi_networks)}</td>
-        <td class="bt">${fmt(row.bluetooth)}</td>
-        <td class="mi">${Number(row.miles).toFixed(1)}</td>
-        <td>${row.duration_min}m</td></tr>`;
-    }).join("");
-  }catch(e){ /* ignore */ }
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const ago = ts => {
+  const s = Math.max(0, Math.round(Date.now()/1000 - ts));
+  return s < 60 ? "just now" : s < 3600 ? Math.round(s/60)+" min ago" : Math.round(s/3600)+" h ago";
+};
+
+function siteCard(x){
+  const head = `<div class="sname"><button class="sbtn" data-site="${esc(x.key)}"
+    title="${x.configured ? "Open profile or edit account" : "Add your account"}">${esc(x.name)}</button>
+    <span class="who">${esc(x.user||"")}</span></div>`;
+  if(!x.configured){
+    return `<div class="site ${x.key} off">${head}<div class="msg">Not set up. ${esc(x.hint)}</div></div>`;
+  }
+  if(!x.fetched){
+    const m = x.error ? `<div class="msg err">${esc(x.error)}</div>` : `<div class="msg">Loading…</div>`;
+    return `<div class="site ${x.key}">${head}${m}</div>`;
+  }
+  const chips = (x.ranks||[]).map(r => {
+    let mv = "";
+    if(r.rank && r.prev){
+      const d = r.prev - r.rank;   // positive = moved up
+      mv = d > 0 ? `<small class="up">▲ ${fmt(d)}</small>` : d < 0 ? `<small class="down">▼ ${fmt(-d)}</small>` : `<small>—</small>`;
+    }
+    return `<div class="chip"><b>${r.rank ? "#"+fmt(r.rank) : "—"}</b><span>${esc(r.label)}</span>${mv}</div>`;
+  }).join("");
+  const stats = (x.stats||[]).map(s => `<span>${esc(s.label)} <b>${fmt(s.value)}</b></span>`).join("");
+  const board = (x.board||[]).length ? `<div class="btitle">${esc(x.board_title)}</div><table><tbody>` +
+    x.board.map(r => `<tr class="${r.me?"me":""}"><td class="r">#${fmt(r.rank)}</td>
+      <td class="n">${esc(r.name)}${r.me?" (you)":""}</td><td class="v">${fmt(r.value)}</td></tr>`).join("") +
+    `</tbody></table>` : "";
+  const extra = x.extra ? `<div class="sub2">${esc(x.extra)}</div>` : "";
+  const err = x.error ? `<div class="msg err">Last refresh failed: ${esc(x.error)}</div>` : "";
+  return `<div class="site ${x.key}">${head}<div class="chips">${chips}</div>
+    <div class="sstats">${stats}</div>${extra}${board}${err}</div>`;
 }
 
+let SITES = {};
+async function loadRankings(){
+  try{
+    const j = await (await fetch("/api/rankings",{cache:"no-store"})).json();
+    const sites = j.sites || [];
+    SITES = Object.fromEntries(sites.map(x => [x.key, x]));
+    $("rankGrid").innerHTML = sites.map(siteCard).join("");
+    const last = Math.max(0, ...sites.map(x => x.fetched||0));
+    const busy = sites.some(x => x.loading);
+    $("rankAge").textContent = busy ? "updating…" : last ? "updated " + ago(last) : "";
+    $("rankRefresh").hidden = !sites.some(x => x.configured);
+  }catch(e){ /* display server down; tick() reports it */ }
+}
+// --- Adapters -----------------------------------------------------------------
+const KIND = {wifi:"WiFi", bluetooth:"BT", sdr:"SDR", other:"Other"};
+const busyAd = new Set();
+let adMsg = "";
+function adStatus(a){
+  if(busyAd.has(a.name)) return ["", "working…"];
+  if(a.active && a.error) return ["bad", "error: " + a.error];
+  if(a.active && a.paused) return ["warn", "paused"];
+  if(a.active && a.running) return ["on", `capturing · ${fmt(a.packets)} packets`];
+  if(a.active) return ["warn", "opening…"];
+  if(a.note) return [a.note.includes("can't") ? "warn" : "", a.note];
+  return ["", a.can_toggle ? "off" : "detected"];
+}
+function sigLine(a){
+  const g = a.signal;
+  if(!a.active || !a.running || !g) return "";
+  const bars = `<span class="bars b${g.bars}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+  if(g.best == null){
+    return `<div class="sig" title="Devices heard in the last ${g.window}s">${bars}
+      ${g.heard ? `<span><b>${fmt(g.heard)}</b> heard · no signal data</span>` : "<span>nothing heard right now</span>"}</div>`;
+  }
+  return `<div class="sig" title="Strongest and median signal of the ${fmt(g.heard)} devices heard in the last ${g.window}s">${bars}
+    <span><b>${g.best}</b> dBm best · ${g.typical} typ · ${fmt(g.heard)} heard</span></div>`;
+}
+async function loadAdapters(){
+  let j;
+  try{ j = await (await fetch("/api/adapters",{cache:"no-store"})).json(); }catch(e){ return; }
+  const list = j.adapters || [];
+  const cards = list.map(a => {
+    const [cls, text] = adStatus(a);
+    const on = a.active && !a.error;
+    const dot = a.active ? (a.error ? "bad" : a.running ? "on" : "") : "";
+    const tip = a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
+                             : "Start Kismet to activate adapters";
+    return `<div class="ad ${esc(a.kind)}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
+      <span class="sdot ${dot}"></span>
+      <div class="ainfo">
+        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${a.kind==="sdr"&&a.label!=="SDR"?" · "+esc(a.label):""}</span></div>
+        <div class="astat ${cls}" title="${esc(text)}">${esc(text)}</div>
+        ${sigLine(a)}
+      </div>
+      <button class="switch${busyAd.has(a.name)?" busy":""}" role="switch" aria-checked="${on}"
+        data-name="${esc(a.name)}" data-on="${on}" data-warn="${esc(a.kind==="wifi"&&a.monitor===false?a.note:"")}"
+        aria-label="${esc(tip)}" title="${esc(tip)}" ${a.can_toggle && !busyAd.has(a.name) ? "" : "disabled"}></button>
+    </div>`;
+  }).join("");
+  const note = !list.length ? `<span class="adnote">No WiFi, Bluetooth or SDR adapters found.</span>`
+    : !j.kismet_online ? `<span class="adnote">Start Kismet to switch adapters on and off.</span>` : "";
+  const err = adMsg || j.error;
+  $("adapters").innerHTML = `<span class="alabel">Adapters</span>${cards}${note}` +
+    (err ? `<span class="adnote err">${esc(err)}</span>` : "");
+}
+$("adapters").addEventListener("click", async ev => {
+  const b = ev.target.closest(".switch"); if(!b || b.disabled) return;
+  const name = b.dataset.name, turnOn = b.dataset.on !== "true";
+  if(turnOn && b.dataset.warn && !confirm(`${name}: ${b.dataset.warn}.\nTry to capture on it anyway?`)) return;
+  busyAd.add(name); adMsg = ""; loadAdapters();
+  let res;
+  try{ res = await postJSON("/api/adapters/toggle", {name, on: turnOn}); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  busyAd.delete(name);
+  if(!res.ok) adMsg = `${name}: ${res.message || "failed"}`;
+  loadAdapters();
+});
+
+// --- Site menu: open profile / edit account / remove -------------------------
+const menu = $("siteMenu");
+function closeMenu(){ menu.hidden = true; }
+$("rankGrid").addEventListener("click", ev => {
+  const b = ev.target.closest(".sbtn"); if(!b) return;
+  ev.stopPropagation();
+  const x = SITES[b.dataset.site]; if(!x) return;
+  if(!x.configured){ openAccount(x); return; }
+  menu.innerHTML = `
+    <a href="${esc(x.url)}" target="_blank" rel="noopener">Open my ${esc(x.name)} profile ↗</a>
+    <button data-act="edit">Edit account…</button>
+    <button data-act="remove" class="danger">Remove account</button>`;
+  menu.dataset.site = x.key;
+  menu.hidden = false;
+  const r = b.getBoundingClientRect();
+  menu.style.top = (r.bottom + 6) + "px";
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+});
+menu.addEventListener("click", async ev => {
+  const x = SITES[menu.dataset.site];
+  const act = ev.target.closest("[data-act]")?.dataset.act;
+  closeMenu();
+  if(!x || !act) return;
+  if(act === "edit") openAccount(x);
+  if(act === "remove" && confirm(`Remove your ${x.name} account from this display?`)){
+    await postJSON("/api/rankings/remove", {site: x.key});
+    loadRankings();
+  }
+});
+document.addEventListener("click", ev => { if(!menu.contains(ev.target)) closeMenu(); });
+document.addEventListener("keydown", ev => {
+  if(ev.key === "Escape" && !menu.hidden){ ev.preventDefault(); closeMenu(); }
+});
+addEventListener("scroll", closeMenu, {passive:true});
+
+// --- Rankings pop-up ------------------------------------------------------------
+const rankDlg = $("rankDlg");
+$("rankbtn").onclick = () => { loadRankings(); rankDlg.showModal(); };
+$("rankClose").onclick = () => rankDlg.close();
+rankDlg.addEventListener("click", ev => {  // click on the dimmed backdrop closes it
+  if(ev.target !== rankDlg) return;
+  const r = rankDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) rankDlg.close();
+});
+rankDlg.addEventListener("scroll", closeMenu, {passive:true});
+rankDlg.addEventListener("close", closeMenu);
+
+async function postJSON(url, body){
+  const r = await fetch(url, {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+  return r.json();
+}
+
+// --- Account dialog -----------------------------------------------------------
+const dlg = $("acctDlg");
+let dlgSite = null;
+function openAccount(x){
+  dlgSite = x.key;
+  $("acctTitle").textContent = (x.configured ? "Edit " : "Add ") + x.name + " account";
+  $("acctLink").href = x.key_url;
+  $("acctLink").textContent = x.key_label + " ↗";
+  $("acctFields").innerHTML = (x.fields||[]).map(f => `
+    <label for="f_${esc(f.name)}">${esc(f.label)}</label>
+    <input id="f_${esc(f.name)}" name="${esc(f.name)}" type="${f.secret ? "password" : "text"}"
+      value="${esc(f.value)}" autocomplete="off" spellcheck="false"
+      ${f.secret && f.saved ? 'placeholder="saved — leave blank to keep"' : "required"}>`).join("");
+  $("acctErr").textContent = "";
+  $("acctSave").disabled = false;
+  $("acctSave").textContent = "Save";
+  dlg.showModal();
+  dlg.querySelector("input")?.focus();
+}
+$("acctCancel").onclick = () => dlg.close();
+$("acctForm").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  const values = Object.fromEntries(new FormData(ev.target));
+  $("acctSave").disabled = true;
+  $("acctSave").textContent = "Checking…";
+  $("acctErr").textContent = "";
+  let res;
+  try{ res = await postJSON("/api/rankings/account", {site: dlgSite, values}); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  if(res.ok){ dlg.close(); loadRankings(); return; }
+  $("acctErr").textContent = "Not saved: " + (res.message || "failed");
+  $("acctSave").disabled = false;
+  $("acctSave").textContent = "Save";
+});
+
+$("rankRefresh").onclick = async () => {
+  try{
+    const j = await (await fetch("/api/rankings/refresh",{method:"POST"})).json();
+    $("rankAge").textContent = j.started ? "updating…" : "refreshed recently — try again in a minute";
+  }catch(e){}
+  setTimeout(loadRankings, 3000);
+};
+
 tick();
-loadDrives();
+loadRankings();
+loadAdapters();
 setInterval(tick, 1000);
+setInterval(loadAdapters, 3000);
+setInterval(loadRankings, 15000);
 </script>
 </body>
 </html>

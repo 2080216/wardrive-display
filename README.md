@@ -104,6 +104,64 @@ sudo visudo -c   # verify
 Stop falls back to this automatically; without it, it reports
 *"Kismet NOT killed (no sudo rule)"*. Not needed when Kismet runs as your user.
 
+## GPS satellites
+
+The GPS tile shows how many satellites are **locked** (used in the fix) out of
+how many are **seen**, a per-constellation count (GPS, GLONASS, Galileo,
+BeiDou, SBAS...), and a bar per satellite: height = signal strength (dB-Hz),
+green = locked, grey = seen but not used. Hover a bar for its elevation. This
+comes straight from gpsd (Kismet only passes on the position), so it works
+with any receiver gpsd supports.
+
+## Adapters strip
+
+The top of the dashboard lists every capture adapter: **WiFi** cards, **Bluetooth**
+(`hciN`) and **SDR** dongles (RTL-SDR, HackRF, Airspy, ...). Each shows whether
+it's capturing (with a packet count), off, or in error, and flags problems such
+as a WiFi card with no monitor mode or a source that's no longer plugged in.
+
+The switch turns an adapter on or off **in the running Kismet** (it adds the
+adapter as a capture source, or closes it). This lasts until Kismet stops; the
+launcher's `KISMET_ARGS` still decides what starts automatically. With Kismet
+off, the strip still lists the hardware but the switches are disabled. Like the
+account form, the switches only work from this computer.
+
+## Rankings panel (WiGLE, WDGWars, Wardrift)
+
+The **Rankings** button (next to Reset miles) opens a pop-up showing where you stand on each site:
+your rank (all-time plus month/week/today where the site has them), your
+totals, and the players just above and below you. Each site is optional.
+
+**Click a site's name** to set it up: a form asks for the API key (or login),
+checks it against the site, and saves it to `config.ini` only if it works. Once
+set up, clicking the name opens a menu: **Open my profile**, **Edit account…**
+(leave a secret blank to keep the saved one) or **Remove account**. The form
+only works from this computer, and keys are never sent back to the page.
+
+You can also edit `config.ini` by hand (restart the display afterwards):
+
+```ini
+[wigle]          # wigle.net/account -> "Show my token" (API Name + Token, not your login)
+api_name  = AID...
+api_token = ...
+
+[wdgwars]        # wdgwars.pl/profile -> API Keys
+api_key = ...
+
+[wardrift]       # your wardrift.net login; only the session token is kept, in memory
+username = ...
+password = ...
+
+[rankings]
+refresh_seconds = 1800   # minimum 300
+```
+
+(Or use env vars: `WIGLE_API_NAME`, `WIGLE_API_TOKEN`, `WDGWARS_API_KEY`,
+`WARDRIFT_USERNAME`, `WARDRIFT_PASSWORD`.)
+Standings refresh in the background every 30 minutes by default; **Refresh**
+fetches now (at most once a minute). WiGLE ranks leave out WiGLE's
+"anonymous" bucket, so they match the website.
+
 ## Config (env var or `[kismet]` in config.ini)
 
 | Setting        | Default                  | Meaning                         |
@@ -113,6 +171,8 @@ Stop falls back to this automatically; without it, it reports
 | `KISMET_PASS`  | *(empty)*                | Kismet httpd password           |
 | `LISTEN_PORT`  | `8008`                   | Port this dashboard listens on  |
 | `POLL_SECONDS` | `1.0`                    | How often to poll Kismet        |
+| `GPSD_HOST`    | `localhost`              | gpsd for the satellite view     |
+| `GPSD_PORT`    | `2947`                   |                                 |
 
 ## Notes
 

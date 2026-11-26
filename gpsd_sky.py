@@ -1,0 +1,146 @@
+"""
+Satellite view from gpsd.
+
+Kismet only passes on the position fix, so this reads gpsd directly
+(default localhost:2947 -- the same gpsd Kismet uses) and keeps the latest
+SKY report: every satellite the receiver can see, its signal strength, and
+whether it is used ("locked") in the current fix.
+
+Runs in its own thread and reconnects on its own; if gpsd isn't running the
+dashboard simply shows no satellite data. Standard library only.
+"""
+
+import json
+import socket
+import threading
+import time
+
+# gpsd gnssid -> (constellation, letter used in satellite labels)
+GNSS = {
+    0: ("GPS", "G"), 1: ("SBAS", "S"), 2: ("Galileo", "E"), 3: ("BeiDou", "C"),
+    4: ("IMES", "I"), 5: ("QZSS", "J"), 6: ("GLONASS", "R"), 7: ("NavIC", "N"),
+}
+STALE_AFTER = 15  # seconds without a SKY report before the view is dropped
+
+
+def _constellation(sat):
+    g = sat.get("gnssid")
+    if g in GNSS:
+        return GNSS[g]
+    # Older gpsd: infer from the NMEA-style PRN numbering.
+    p = int(sat.get("PRN") or 0)
+    if 1 <= p <= 32:
+        return GNSS[0]
+    if 33 <= p <= 64 or 120 <= p <= 158:
+        return GNSS[1]
+    if 65 <= p <= 96:
+        return GNSS[6]
+    if 193 <= p <= 202:
+        return GNSS[5]
+    if 201 <= p <= 237 or 401 <= p <= 437:
+        return GNSS[3]
+    if 301 <= p <= 336:
+        return GNSS[2]
+    return ("Other", "?")
+
+
+def _sat_row(sat):
+    name, letter = _constellation(sat)
+    num = sat.get("svid") if sat.get("svid") is not None else sat.get("PRN")
+    ss = sat.get("ss")
+    return {
+        "id": f"{letter}{num}",
+        "system": name,
+        "prn": sat.get("PRN"),
+        "snr": round(float(ss)) if isinstance(ss, (int, float)) else None,  # dB-Hz
+        "el": sat.get("el"),
+        "az": sat.get("az"),
+        "used": bool(sat.get("used")),
+    }
+
+
+class Sky:
+    def __init__(self, host="localhost", port=2947):
+        self.host, self.port = host, int(port)
+        self.lock = threading.Lock()
+        self.connected = False
+        self.devices = []
+        self.sats = []
+        self.mode = 0          # gpsd TPV mode: 0/1 no fix, 2 = 2D, 3 = 3D
+        self.updated = 0.0
+
+    def snapshot(self):
+        with self.lock:
+            fresh = self.updated and time.time() - self.updated < STALE_AFTER
+            sats = list(self.sats) if fresh else []
+            sats.sort(key=lambda s: (not s["used"], -(s["snr"] or 0), s["id"]))
+            by_sys = {}
+            for s in sats:
+                b = by_sys.setdefault(s["system"], {"seen": 0, "used": 0})
+                b["seen"] += 1
+                b["used"] += s["used"]
+            return {
+                "gpsd": self.connected,
+                "receiver": bool(self.devices),
+                "seen": len(sats),
+                "used": sum(s["used"] for s in sats),
+                "by_system": by_sys,
+                "sats": sats,
+                "mode": self.mode if fresh else 0,
+            }
+
+    def _handle(self, msg):
+        cls = msg.get("class")
+        with self.lock:
+            if cls == "DEVICES":
+                self.devices = [d.get("path", "") for d in msg.get("devices") or []]
+            elif cls == "DEVICE":
+                path = msg.get("path", "")
+                if msg.get("activated") == 0:
+                    self.devices = [d for d in self.devices if d != path]
+                elif path and path not in self.devices:
+                    self.devices.append(path)
+            elif cls == "TPV":
+                self.mode = int(msg.get("mode") or 0)
+            elif cls == "SKY" and "satellites" in msg:
+                # Some receivers send SKY with only DOPs in between full
+                # reports; only a report with a satellite list replaces ours.
+                self.sats = [_sat_row(s) for s in msg["satellites"] if isinstance(s, dict)]
+                self.updated = time.time()
+
+    def _run_once(self):
+        with socket.create_connection((self.host, self.port), timeout=10) as s:
+            s.sendall(b'?WATCH={"enable":true,"json":true};\n')
+            s.settimeout(30)
+            with self.lock:
+                self.connected = True
+            buf = b""
+            while True:
+                chunk = s.recv(65536)
+                if not chunk:
+                    return
+                buf += chunk
+                while b"\n" in buf:
+                    line, buf = buf.split(b"\n", 1)
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict):
+                        self._handle(msg)
+                if len(buf) > 1 << 20:  # runaway line; resync
+                    buf = b""
+
+    def loop(self):
+        while True:
+            try:
+                self._run_once()
+            except (OSError, ValueError):
+                pass
+            with self.lock:
+                self.connected = False
+                self.devices = []
+            time.sleep(5)
+
+    def start(self):
+        threading.Thread(target=self.loop, daemon=True).start()

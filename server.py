@@ -28,12 +28,18 @@ import datetime
 import json
 import math
 import os
+import re
 import subprocess
 import threading
 import time
+import urllib.parse
 import urllib.request
 import urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import adapters
+import gpsd_sky
+import rankings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
@@ -47,7 +53,7 @@ DRIVE_FIELDS = [
 # ---------------------------------------------------------------------------
 # Config
 # ---------------------------------------------------------------------------
-cfg = configparser.ConfigParser()
+cfg = configparser.ConfigParser(interpolation=None)  # passwords may contain %
 cfg.read(os.path.join(HERE, "config.ini"))
 
 
@@ -65,6 +71,69 @@ KISMET_USER = _opt("KISMET_USER", "")
 KISMET_PASS = _opt("KISMET_PASS", "")
 LISTEN_PORT = int(_opt("LISTEN_PORT", "8008"))
 POLL_SECONDS = float(_opt("POLL_SECONDS", "1.0"))
+SKY = gpsd_sky.Sky(_opt("GPSD_HOST", "localhost"), int(_opt("GPSD_PORT", "2947")))
+
+
+def _site_opt(section, key):
+    env = os.environ.get(f"{section}_{key}".upper())
+    if env is not None:
+        return env.strip()
+    if cfg.has_option(section, key):
+        return cfg.get(section, key).strip()
+    return ""
+
+
+def save_site_config(section, values):
+    """Set keys in one config.ini section, keeping comments and other sections."""
+    path = os.path.join(HERE, "config.ini")
+    try:
+        with open(path) as fh:
+            lines = fh.read().splitlines()
+    except FileNotFoundError:
+        lines = []
+    todo = dict(values)
+    out, in_sec, sec_end = [], False, None
+    for line in lines:
+        st = line.strip()
+        if st.startswith("[") and st.endswith("]"):
+            if in_sec:
+                sec_end = len(out)
+            in_sec = st[1:-1].strip().lower() == section
+            out.append(line)
+            continue
+        if in_sec and "=" in st and not st.startswith(("#", ";")):
+            k = st.split("=", 1)[0].strip().lower()
+            if k in todo:
+                out.append(f"{k} = {todo.pop(k)}")
+                continue
+        out.append(line)
+    if in_sec:
+        sec_end = len(out)
+    extra = [f"{k} = {v}" for k, v in todo.items()]
+    if extra:
+        if sec_end is None:
+            out += (["", f"[{section}]"] if out else [f"[{section}]"]) + extra
+        else:
+            while sec_end > 0 and not out[sec_end - 1].strip():
+                sec_end -= 1  # insert before the blank gap between sections
+            out[sec_end:sec_end] = extra
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        fh.write("\n".join(out) + "\n")
+    os.chmod(tmp, 0o600)  # holds API keys / a password
+    os.replace(tmp, path)
+
+
+# Leaderboard accounts (all optional) -- see rankings.py.
+RANKINGS = rankings.Rankings(
+    {
+        "wigle": (_site_opt("wigle", "api_name"), _site_opt("wigle", "api_token")),
+        "wdgwars": (_site_opt("wdgwars", "api_key"),),
+        "wardrift": (_site_opt("wardrift", "username"), _site_opt("wardrift", "password")),
+    },
+    refresh_seconds=float(_site_opt("rankings", "refresh_seconds") or 1800),
+    save=save_site_config,
+)
 
 # ---------------------------------------------------------------------------
 # Shared live state
@@ -192,6 +261,28 @@ def kismet_get(path):
         req.add_header("Authorization", "Basic " + token)
     with urllib.request.urlopen(req, timeout=4) as resp:
         return json.loads(resp.read().decode())
+
+
+def kismet_post(path, payload, timeout=25):
+    """Run a Kismet command (.cmd). Raises RuntimeError with Kismet's message."""
+    body = urllib.parse.urlencode({"json": json.dumps(payload)}).encode()
+    req = urllib.request.Request(KISMET_URL + path, data=body, method="POST")
+    req.add_header("Content-Type", "application/x-www-form-urlencoded")
+    if KISMET_USER:
+        token = base64.b64encode(f"{KISMET_USER}:{KISMET_PASS}".encode()).decode()
+        req.add_header("Authorization", "Basic " + token)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read().decode(errors="replace")
+    except urllib.error.HTTPError as e:
+        text = (e.read() or b"").decode(errors="replace")
+        text = re.sub(r"<[^>]+>", " ", text)  # Kismet errors may be HTML
+        text = " ".join(text.split())[:300]
+        if e.code in (401, 403):
+            raise RuntimeError("Kismet refused the login -- check KISMET_USER / KISMET_PASS")
+        raise RuntimeError(text or f"Kismet HTTP {e.code}")
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Kismet not reachable ({e.reason})")
 
 
 def _count_phys(phys):
@@ -326,6 +417,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _local_json(self):
+        """Body of a state-changing request, or None (and an error sent).
+        Only from this machine, and only as JSON -- a foreign web page can't
+        send that here without a CORS preflight this server never grants."""
+        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+            self._send(403, json.dumps({"ok": False, "error": "only from this computer"}))
+            return None
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            self._send(415, json.dumps({"ok": False, "error": "JSON only"}))
+            return None
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(min(n, 65536)) or b"{}")
+        except ValueError:
+            body = {}
+        return body if isinstance(body, dict) else {}
+
     def do_POST(self):
         if self.path == "/api/reset":
             with _lock:
@@ -340,6 +448,31 @@ class Handler(BaseHTTPRequestHandler):
                 state["paused"] = not state["paused"]
                 paused = state["paused"]
             self._send(200, json.dumps({"ok": True, "paused": paused}))
+        elif self.path in ("/api/rankings/account", "/api/rankings/remove"):
+            body = self._local_json()
+            if body is None:
+                return
+            site = str(body.get("site") or "")
+            if self.path.endswith("/remove"):
+                ok, msg = RANKINGS.clear_credentials(site)
+            else:
+                ok, msg = RANKINGS.set_credentials(site, body.get("values") or {})
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/adapters/toggle":
+            body = self._local_json()
+            if body is None:
+                return
+            try:
+                ok, msg = adapters.set_active(str(body.get("name") or ""), bool(body.get("on")),
+                                              kismet_get, kismet_post)
+            except RuntimeError as e:
+                ok, msg = False, str(e)
+            except Exception as e:
+                ok, msg = False, f"Kismet error ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/rankings/refresh":
+            started = RANKINGS.request_refresh()
+            self._send(200, json.dumps({"ok": True, "started": started}))
         elif self.path == "/api/stop":
             row = log_drive("stop")
             kismet = kill_kismet()
@@ -360,7 +493,15 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(500, "index.html missing", "text/plain")
         elif self.path.startswith("/api/stats"):
             with _lock:
-                self._send(200, json.dumps(dict(state, kismet_url=KISMET_URL)))
+                body = dict(state, kismet_url=KISMET_URL)
+            body["sky"] = SKY.snapshot()
+            self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/adapters"):
+            with _lock:
+                online = state["online"]
+            self._send(200, json.dumps(adapters.collect(kismet_get, online, kismet_post)))
+        elif self.path.startswith("/api/rankings"):
+            self._send(200, json.dumps(RANKINGS.snapshot()))
         elif self.path.startswith("/api/drives"):
             self._send(200, json.dumps({"drives": read_drives(), "totals": drive_totals()}))
         else:
@@ -415,6 +556,8 @@ def main():
     load_state()
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
+    RANKINGS.start()
+    SKY.start()
     srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
     _server = srv
     print(f"Wardrive display: http://localhost:{LISTEN_PORT}")

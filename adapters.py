@@ -1,0 +1,299 @@
+"""
+Capture adapters: WiFi, Bluetooth and SDR radios.
+
+Two views are merged by interface name:
+
+  * a local hardware scan (sysfs + `iw`), so adapters show even when Kismet
+    is not running -- including whether a WiFi card can do monitor mode and
+    which USB SDR dongles are plugged in;
+  * Kismet's own view: the interfaces it can capture from
+    (/datasource/list_interfaces.json) and the sources it is running
+    (/datasource/all_sources.json).
+
+Activating an adapter adds it to the running Kismet as a capture source
+(add_source.cmd), or re-opens it if Kismet already knows it; deactivating
+closes the source. Nothing here touches the hardware directly.
+
+Standard library only.
+"""
+
+import json
+import os
+import re
+import subprocess
+import urllib.parse
+
+# Known USB SDR dongles: (vendor, product) -> name.
+SDR_USB = {
+    ("0bda", "2838"): "RTL-SDR (RTL2838)",
+    ("0bda", "2832"): "RTL-SDR (RTL2832U)",
+    ("1d50", "6089"): "HackRF One",
+    ("1d50", "60a1"): "Airspy",
+    ("1d50", "cc15"): "RAD1O",
+    ("1df7", "2500"): "SDRplay RSP1",
+    ("1df7", "3000"): "SDRplay RSP",
+    ("2500", "0020"): "Ettus USRP B200",
+    ("2cf0", "5250"): "BladeRF 2.0",
+    ("1d50", "6066"): "BladeRF",
+}
+
+# Kismet driver type -> (kind, short label)
+DRIVER_KIND = {
+    "linuxwifi": ("wifi", "WiFi"),
+    "usbwifi": ("wifi", "WiFi (USB userspace)"),
+    "linuxbluetooth": ("bluetooth", "Bluetooth"),
+    "sniffle": ("bluetooth", "BLE sniffer"),
+    "nrf51822": ("bluetooth", "BLE sniffer"),
+    "nrf52840": ("bluetooth", "BLE sniffer"),
+    "wchblepro": ("bluetooth", "BLE sniffer"),
+    "ticc2540": ("bluetooth", "BLE sniffer"),
+    "rtl433": ("sdr", "433 MHz sensors"),
+    "rtladsb": ("sdr", "ADS-B aircraft"),
+    "rtlais": ("sdr", "AIS ships"),
+    "rtlaisadsb": ("sdr", "AIS + ADS-B"),
+    "rtlamr": ("sdr", "Utility meters"),
+    "antsdrdroneid": ("sdr", "Drone ID"),
+    "lorapipe": ("sdr", "LoRa"),
+}
+
+_SAFE_NAME = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
+
+
+def _read(path):
+    try:
+        with open(path) as fh:
+            return fh.read().strip()
+    except OSError:
+        return ""
+
+
+def _link_name(path):
+    try:
+        return os.path.basename(os.readlink(path))
+    except OSError:
+        return ""
+
+
+def _monitor_capable(phy):
+    """True/False from `iw phy <phy> info`, or None if unknown."""
+    try:
+        out = subprocess.run(["iw", "phy", phy, "info"], capture_output=True,
+                             text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"Supported interface modes:\n((?:\s+\* .+\n)+)", out)
+    if not m:
+        return None
+    return any(line.strip() == "* monitor" for line in m.group(1).splitlines())
+
+
+def scan_local():
+    """Adapters physically present on this machine."""
+    found = []
+    net = "/sys/class/net"
+    for n in sorted(os.listdir(net)) if os.path.isdir(net) else []:
+        base = os.path.join(net, n)
+        if not os.path.exists(os.path.join(base, "phy80211")):
+            continue
+        phy = _read(os.path.join(base, "phy80211", "name"))
+        found.append({
+            "name": n, "kind": "wifi",
+            "driver": _link_name(os.path.join(base, "device", "driver")),
+            "usb": os.path.realpath(os.path.join(base, "device")).find("/usb") >= 0,
+            "monitor": _monitor_capable(phy) if phy else None,
+            "mode": {"803": "monitor"}.get(_read(os.path.join(base, "type")), "managed"),
+        })
+    bt = "/sys/class/bluetooth"
+    for n in sorted(os.listdir(bt)) if os.path.isdir(bt) else []:
+        if not re.fullmatch(r"hci\d+", n):
+            continue
+        dev = os.path.join(bt, n, "device")
+        found.append({
+            "name": n, "kind": "bluetooth",
+            "driver": _link_name(os.path.join(dev, "driver"))
+                      or _link_name(os.path.join(dev, "..", "driver")),
+            "usb": os.path.realpath(dev).find("/usb") >= 0,
+        })
+    usb = "/sys/bus/usb/devices"
+    sdr_i = 0
+    for d in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:
+        vid = _read(os.path.join(usb, d, "idVendor")).lower()
+        pid = _read(os.path.join(usb, d, "idProduct")).lower()
+        name = SDR_USB.get((vid, pid))
+        if name:
+            found.append({"name": f"sdr{sdr_i}", "kind": "sdr", "driver": name,
+                          "usb": True, "product": _read(os.path.join(usb, d, "product")),
+                          "serial": _read(os.path.join(usb, d, "serial"))})
+            sdr_i += 1
+    return found
+
+
+def _kind_of(driver_type, hardware=""):
+    if driver_type in DRIVER_KIND:
+        return DRIVER_KIND[driver_type]
+    t = (driver_type or "") + " " + (hardware or "")
+    if "wifi" in t or "80211" in t:
+        return "wifi", "WiFi"
+    if "blue" in t or "ble" in t or "hci" in t:
+        return "bluetooth", "Bluetooth"
+    if "rtl" in t or "sdr" in t:
+        return "sdr", "SDR"
+    return "other", driver_type or "other"
+
+
+SIGNAL_WINDOW = 15  # seconds of recent devices used for the signal meter
+
+
+def _bars(dbm):
+    if dbm is None:
+        return 0
+    for bars, floor in ((4, -55), (3, -67), (2, -78), (1, -90)):
+        if dbm >= floor:
+            return bars
+    return 0
+
+
+def signal_for(uuid, kismet_post):
+    """Signal of the devices this source heard in the last SIGNAL_WINDOW s.
+
+    Uses Kismet's per-source device view (seenby-<uuid>) and asks only for
+    each device's last signal, so the reply stays small even on busy drives.
+    """
+    fields = [["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"]]
+    raw = kismet_post(f"/devices/views/seenby-{urllib.parse.quote(uuid)}/last-time/"
+                      f"-{SIGNAL_WINDOW}/devices.json", {"fields": fields}, timeout=5)
+    rows = json.loads(raw or "[]")
+    sigs = sorted(int(r.get("sig") or 0) for r in rows if isinstance(r, dict))
+    sigs = [x for x in sigs if x < 0]  # 0 = no signal reported (e.g. some SDR modes)
+    out = {"heard": len(rows), "window": SIGNAL_WINDOW, "best": None, "typical": None, "bars": 0}
+    if sigs:
+        out["best"] = sigs[-1]
+        out["typical"] = sigs[len(sigs) // 2]  # median
+        out["bars"] = _bars(out["best"])
+    return out
+
+
+def collect(kismet_get, kismet_online, kismet_post=None):
+    """Merged adapter list for the dashboard."""
+    local = scan_local()
+    rows = {}
+    order = []
+
+    def row(name):
+        if name not in rows:
+            rows[name] = {"name": name, "kind": "other", "label": "", "driver": "",
+                          "present": False, "kismet_can_use": False, "active": False,
+                          "running": False, "paused": False, "error": "", "warning": "",
+                          "packets": 0, "uuid": "", "monitor": None, "usb": False,
+                          "note": ""}
+            order.append(name)
+        return rows[name]
+
+    for a in local:
+        if a["kind"] == "sdr":
+            continue  # SDRs appear under Kismet's names (rtl433-0 ...), below
+        r = row(a["name"])
+        r.update(kind=a["kind"], driver=a["driver"], present=True, usb=a["usb"],
+                 monitor=a.get("monitor"),
+                 label="WiFi" if a["kind"] == "wifi" else "Bluetooth")
+
+    sdrs = [a for a in local if a["kind"] == "sdr"]
+    error = ""
+    if kismet_online:
+        try:
+            ifaces = kismet_get("/datasource/list_interfaces.json") or []
+            sources = kismet_get("/datasource/all_sources.json") or []
+        except Exception as e:
+            ifaces, sources = [], []
+            error = f"could not read Kismet sources ({e.__class__.__name__})"
+        for i in ifaces:
+            name = i.get("kismet.datasource.probed.interface") or ""
+            if not name:
+                continue
+            drv = i.get("kismet.datasource.type_driver") or {}
+            dtype = drv.get("kismet.datasource.driver.type", "")
+            kind, label = _kind_of(dtype, i.get("kismet.datasource.probed.hardware", ""))
+            r = row(name)
+            r.update(kind=kind, label=label, present=True, kismet_can_use=True)
+            r["driver"] = r["driver"] or i.get("kismet.datasource.probed.hardware", "") or dtype
+        for s in sources:
+            name = s.get("kismet.datasource.interface") or s.get("kismet.datasource.name") or ""
+            if not name:
+                continue
+            drv = s.get("kismet.datasource.type_driver") or {}
+            kind, label = _kind_of(drv.get("kismet.datasource.driver.type", ""),
+                                   s.get("kismet.datasource.hardware", ""))
+            r = row(name)
+            if r["kind"] == "other":
+                r.update(kind=kind, label=label)
+            running = bool(s.get("kismet.datasource.running"))
+            r.update(
+                active=True, running=running,
+                paused=bool(s.get("kismet.datasource.paused")),
+                uuid=s.get("kismet.datasource.uuid", ""),
+                error=s.get("kismet.datasource.error_reason", "")
+                      if s.get("kismet.datasource.error") else "",
+                warning=s.get("kismet.datasource.warning", "") or "",
+                packets=int(s.get("kismet.datasource.num_packets", 0) or 0),
+            )
+            r["driver"] = r["driver"] or s.get("kismet.datasource.hardware", "")
+            if not running and not r["error"]:
+                r["active"] = False  # closed by the user: show as off
+
+    # Notes for things Kismet can't use (or hardware gone).
+    for r in rows.values():
+        if r["kind"] == "wifi" and r["monitor"] is False:
+            r["note"] = "no monitor mode — can't wardrive"
+        elif r["active"] and not r["present"]:
+            r["note"] = "not plugged in"
+        elif kismet_online and r["present"] and not r["kismet_can_use"] and not r["active"]:
+            r["note"] = "Kismet can't use this adapter"
+
+    have_sdr_rows = any(r["kind"] == "sdr" for r in rows.values())
+    for a in sdrs:
+        if have_sdr_rows:
+            continue  # Kismet already lists the dongle's modes
+        r = row(a["name"])
+        r.update(kind="sdr", label="SDR", driver=a["driver"], present=True, usb=True,
+                 note="detected — Kismet has no SDR driver for it yet (install rtl_433 for 433 MHz)"
+                      if kismet_online else "detected")
+
+    # Live signal meter for sources that are capturing.
+    if kismet_online and kismet_post:
+        for r in rows.values():
+            if r["active"] and r["running"] and r["uuid"]:
+                try:
+                    r["signal"] = signal_for(r["uuid"], kismet_post)
+                except Exception:
+                    r["signal"] = None
+
+    kind_order = {"wifi": 0, "bluetooth": 1, "sdr": 2, "other": 3}
+    out = sorted((rows[n] for n in order), key=lambda r: (kind_order.get(r["kind"], 9), r["name"]))
+    for r in out:
+        r["can_toggle"] = kismet_online and (r["kismet_can_use"] or bool(r["uuid"]))
+    return {"kismet_online": kismet_online, "error": error, "adapters": out}
+
+
+def set_active(name, on, kismet_get, kismet_post):
+    """Turn a capture source on/off in the running Kismet. Returns (ok, msg)."""
+    if not _SAFE_NAME.match(name or ""):
+        return False, "bad adapter name"
+    sources = kismet_get("/datasource/all_sources.json") or []
+    src = next((s for s in sources
+                if name in (s.get("kismet.datasource.interface"),
+                            s.get("kismet.datasource.name"))), None)
+    if on:
+        if src:
+            uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
+            if src.get("kismet.datasource.paused"):
+                kismet_post(f"/datasource/by-uuid/{uuid}/resume_source.cmd", {})
+            if not src.get("kismet.datasource.running"):
+                kismet_post(f"/datasource/by-uuid/{uuid}/open_source.cmd", {})
+            return True, f"{name} reopened"
+        kismet_post("/datasource/add_source.cmd", {"definition": name})
+        return True, f"{name} added"
+    if not src:
+        return True, f"{name} was not active"
+    uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
+    kismet_post(f"/datasource/by-uuid/{uuid}/close_source.cmd", {})
+    return True, f"{name} closed"
