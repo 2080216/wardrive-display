@@ -566,6 +566,32 @@ def all_devices():
     return out
 
 
+_lan_cache = {"t": 0.0, "ips": []}
+
+
+def lan_addresses():
+    """This laptop's current private network addresses (what another device
+    on the same WiFi / hotspot would type). Re-checked every 10 s, since the
+    laptop can change networks mid-drive."""
+    if time.time() - _lan_cache["t"] < 10:
+        return _lan_cache["ips"]
+    ips = []
+    try:
+        out = subprocess.run(["ip", "-4", "-o", "addr", "show", "scope", "global"],
+                             capture_output=True, text=True, timeout=3).stdout
+        for line in out.splitlines():
+            parts = line.split()
+            if "inet" in parts:
+                ip = parts[parts.index("inet") + 1].split("/")[0]
+                a, b = (int(x) for x in ip.split(".")[:2])
+                if a == 10 or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168):
+                    ips.append({"ip": ip, "iface": parts[1]})
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    _lan_cache.update(t=time.time(), ips=ips)
+    return ips
+
+
 def _count_phys(phys):
     """Sum device counts per radio, tolerant of Kismet field-name variants."""
     wifi = ble = bt = other = 0
@@ -702,11 +728,24 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def _is_local(self):
+        """True when the request comes from this laptop itself -- via
+        localhost or via its own network address (e.g. 192.168.1.66:8008 in
+        the laptop's browser): the client's address is then the address it
+        connected to. Other devices on the network are not local."""
+        client = self.client_address[0].removeprefix("::ffff:")
+        if client in ("127.0.0.1", "::1"):
+            return True
+        try:
+            return client == self.connection.getsockname()[0].removeprefix("::ffff:")
+        except OSError:
+            return False
+
     def _local_json(self):
         """Body of a state-changing request, or None (and an error sent).
         Only from this machine, and only as JSON -- a foreign web page can't
         send that here without a CORS preflight this server never grants."""
-        if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1"):
+        if not self._is_local():
             self._send(403, json.dumps({"ok": False, "error": "only from this computer"}))
             return None
         if "application/json" not in (self.headers.get("Content-Type") or ""):
@@ -730,6 +769,8 @@ class Handler(BaseHTTPRequestHandler):
             row = log_drive("manual")
             self._send(200, json.dumps({"ok": True, "logged": row is not None, "drive": row}))
         elif self.path == "/api/pause":
+            if self._local_json() is None:  # only from this laptop
+                return
             with _lock:
                 state["paused"] = not state["paused"]
                 paused = state["paused"]
@@ -760,6 +801,8 @@ class Handler(BaseHTTPRequestHandler):
             started = RANKINGS.request_refresh()
             self._send(200, json.dumps({"ok": True, "started": started}))
         elif self.path == "/api/stop":
+            if self._local_json() is None:  # only from this laptop
+                return
             row = log_drive("stop")
             kismet = kill_kismet()
             threading.Thread(target=_shutdown_server, daemon=True).start()
@@ -780,6 +823,8 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/stats"):
             with _lock:
                 body = dict(state, kismet_url=KISMET_URL)
+            body["local"] = self._is_local()  # can this viewer use Pause / Stop?
+            body["lan"] = [dict(a, url=f"http://{a['ip']}:{LISTEN_PORT}") for a in lan_addresses()]
             body["sky"] = SKY.snapshot()
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/track"):

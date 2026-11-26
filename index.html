@@ -74,9 +74,14 @@
   .ctl.pause.active{background:color-mix(in srgb,var(--gps) 16%,transparent)}
   .ctl.stop{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
   .ctl.stop:hover{border-color:var(--bad)}
+  .ctl[disabled]{opacity:.35;cursor:not-allowed}
+  .ctl[disabled]:hover{border-color:color-mix(in srgb,currentColor 45%,var(--edge))}
   .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
   @media (max-width:540px){ header{gap:10px} .controls{order:3;width:100%;justify-content:center} }
   .err{color:var(--bad)}
+  .lanurl{margin-right:14px;font-size:12.5px;color:var(--dim)}
+  .lanurl a{color:var(--ink);text-decoration:none;font-variant-numeric:tabular-nums;border-bottom:1px dotted var(--dim)}
+  .lanurl a:hover{border-bottom-color:var(--ink)}
   .rankdlg .htitle{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
   table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
   th{text-align:right;color:var(--dim);font-weight:600;padding:4px 8px;border-bottom:1px solid var(--edge)}
@@ -346,7 +351,7 @@
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
     </div>
-    <div class="status"><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
+    <div class="status"><span class="lanurl" id="lanUrl" hidden></span><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
   </header>
 
   <div class="adapters" id="adapters">
@@ -482,15 +487,27 @@ function setPausedUI(p){
   else { tag.textContent = "LIVE"; }
 }
 
+// Pause / Stop only work on the wardrive laptop itself; other devices just watch.
+let remoteUI = null;
+function setRemoteUI(remote){
+  if(remote === remoteUI) return;
+  remoteUI = remote;
+  for(const id of ["pausebtn", "stopbtn"]){
+    const b = $(id);
+    b.disabled = remote;
+    b.title = remote ? "Only works on the wardrive laptop" : "";
+  }
+}
+
 $("pausebtn").onclick = async () => {
   if(stopped) return;
-  try{ const r = await fetch("/api/pause",{method:"POST"}); setPausedUI((await r.json()).paused); }catch(e){}
+  try{ const r = await fetch("/api/pause",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); setPausedUI((await r.json()).paused); }catch(e){}
 };
 $("stopbtn").onclick = async () => {
   if(stopped) return;
   if(!confirm("Stop the wardrive? This logs the current drive, stops Kismet, and shuts the display down.")) return;
   let res = {};
-  try{ res = await (await fetch("/api/stop",{method:"POST"})).json(); }catch(e){}
+  try{ res = await (await fetch("/api/stop",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
   stopped = true;
   $("dot").className = "dot";
   const k = res.kismet;
@@ -510,6 +527,12 @@ async function tick(){
     const s = await r.json();
     const online = s.online;
     if(s.paused !== paused) setPausedUI(s.paused);
+    setRemoteUI(!s.local);
+    // Where other devices can open this dashboard (changes with the network)
+    const lan = s.lan || [], lu = $("lanUrl");
+    const lanHtml = lan.length ? "Other devices: " + lan.map(a =>
+      `<a href="${esc(a.url)}" title="Open this on a phone or tablet on the same network (${esc(a.iface)})">${esc(a.ip)}:${location.port || 80}</a>`).join(" · ") : "";
+    if(lu.dataset.v !== lanHtml){ lu.dataset.v = lanHtml; lu.innerHTML = lanHtml; lu.hidden = !lanHtml; }
     $("dot").className = "dot" + (online ? " ok" : "");
     $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : "Kismet offline";
 

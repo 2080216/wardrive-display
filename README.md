@@ -178,6 +178,26 @@ the next launch the launcher picks adapters again from what's plugged in. With K
 off, the strip still lists the hardware but the switches are disabled. Like the
 account form, the switches only work from this computer.
 
+## Viewing from another device (phone, tablet)
+
+The display listens on the whole network, so another device on the same WiFi
+can open `http://<laptop-ip>:8008`. If the
+laptop runs a firewall, allow the port from your local network once, e.g.:
+
+```bash
+# any private network: home WiFi, phone hotspots (192.168.x.x, 10.x.x.x, 172.16-31.x.x)
+for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+  sudo ufw allow from $net to any port 8008 proto tcp comment 'wardrive display'
+done
+```
+
+The dashboard header shows the address to use ("Other devices: ...:8008"),
+updated when the laptop joins a different network.
+
+Other devices can watch everything and open every list, map and window, but
+**Pause**, **Stop**, the adapter switches and the Rankings account form only
+work on the laptop itself (they show as disabled elsewhere).
+
 ## Rankings panel (WiGLE, WDGWars, Wardrift)
 
 The **Rankings** button (next to Reset miles) opens a pop-up showing where you stand on each site:
