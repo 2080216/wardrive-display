@@ -68,19 +68,41 @@ sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
 
 Then drop the `sudo` from `KISMET_ARGS`'s `kismet` call in the script.
 
-## Letting Stop kill Kismet
+## Running Kismet as your user (recommended)
 
-The **Stop** button logs the drive, shuts down the display, and tries to stop
-Kismet too. Kismet runs as root, so this needs one narrow passwordless-sudo
-rule (only `pkill -x kismet`, nothing else):
+Running Kismet un-privileged means its logs are owned by you (deletable) and
+there's no sudo prompt. Two one-time steps:
+
+1. **Capabilities on the capture helper(s)** so a non-root user can capture:
+   ```bash
+   sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
+   # for Bluetooth capture too:
+   sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_bluetooth
+   ```
+   Your user must be in the `kismet` group (`id -nG | grep kismet`); log out/in
+   if you were just added.
+
+2. **A user-side API login** (Kismet-as-user reads `~/.kismet/`):
+   ```bash
+   printf 'httpd_username=admin\nhttpd_password=admin\n' > ~/.kismet/kismet_httpd.conf
+   chmod 600 ~/.kismet/kismet_httpd.conf
+   ```
+
+The launcher then runs plain `kismet` (no sudo), and **Stop** kills it with a
+plain `pkill` — no sudoers rule required.
+
+## Letting Stop kill a root-run Kismet
+
+If instead you run Kismet as root (`sudo kismet`), the **Stop** button needs one
+narrow passwordless-sudo rule (only `pkill -x kismet`, nothing else):
 
 ```bash
 sudo install -m0440 deploy/wardrive-kismet.sudoers /etc/sudoers.d/wardrive-kismet
 sudo visudo -c   # verify
 ```
 
-Without it, Stop still works but reports *"Kismet NOT killed (no sudo rule)"*.
-Remove with `sudo rm /etc/sudoers.d/wardrive-kismet`.
+Stop falls back to this automatically; without it, it reports
+*"Kismet NOT killed (no sudo rule)"*. Not needed when Kismet runs as your user.
 
 ## Config (env var or `[kismet]` in config.ini)
 

@@ -367,27 +367,41 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "not found"}))
 
 
-def kill_kismet():
-    """Kill Kismet via passwordless sudo. Returns a status string:
-    'killed', 'not_running', or 'no_sudo'.
-
-    Requires a sudoers rule (see deploy/wardrive-kismet.sudoers):
-        <user> ALL=(root) NOPASSWD: /usr/bin/pkill -x kismet
-    Uses 'sudo -n' so it never blocks on a password prompt.
-    """
+def _kismet_running():
     try:
-        r = subprocess.run(
-            ["sudo", "-n", "/usr/bin/pkill", "-x", "kismet"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=5,
-        )
+        return subprocess.run(
+            ["pgrep", "-x", "kismet"], stdout=subprocess.DEVNULL, timeout=4
+        ).returncode == 0
     except Exception:
-        return "no_sudo"
-    if r.returncode == 0:
+        return False
+
+
+def kill_kismet():
+    """Stop Kismet. Returns 'killed', 'not_running', or 'no_sudo'.
+
+    Tries a plain `pkill` first -- works when Kismet runs un-privileged (the
+    setcap setup). If Kismet is running as root, falls back to passwordless
+    sudo, which needs the rule in deploy/wardrive-kismet.sudoers.
+    """
+    if not _kismet_running():
+        return "not_running"
+    # 1) As the current user (Kismet running as us).
+    try:
+        subprocess.run(["/usr/bin/pkill", "-x", "kismet"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except Exception:
+        pass
+    time.sleep(0.3)
+    if not _kismet_running():
         return "killed"
-    err = (r.stderr or b"").decode(errors="ignore").lower()
-    if "password" in err or "not allowed" in err or "sudo:" in err:
-        return "no_sudo"
-    return "not_running"  # pkill exit 1 = nothing matched
+    # 2) Kismet is privileged -- try passwordless sudo.
+    try:
+        subprocess.run(["sudo", "-n", "/usr/bin/pkill", "-x", "kismet"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+    except Exception:
+        pass
+    time.sleep(0.3)
+    return "killed" if not _kismet_running() else "no_sudo"
 
 
 def _shutdown_server():

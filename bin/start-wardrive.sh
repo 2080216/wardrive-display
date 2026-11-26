@@ -36,7 +36,10 @@ fi
   xdg-open "$URL" >/dev/null 2>&1
 ) &
 
-# 3) Start Kismet (needs root) unless it's already running.
+# 3) Start Kismet as the current user (no sudo).
+#    Requires caps on the capture helper -- one time:
+#      sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
+#    Logs are then owned by you and freely deletable.
 if pgrep -x kismet >/dev/null 2>&1; then
   echo "[*] Kismet is already running -- leaving it as is."
   echo "[*] Dashboard is open. Close this window to stop the display."
@@ -45,12 +48,6 @@ else
   WARDIR="$HOME/WARDRIVES"
   mkdir -p "$WARDIR"
   cd "$WARDIR" || true          # Kismet writes its logs into the cwd
-  echo "[*] Starting Kismet (logs -> $WARDIR) -- enter your password if prompted."
-  sudo kismet "${KISMET_ARGS[@]}"
-  # Kismet ran as root, so its new logs are root-owned. Hand them back to the
-  # user. sudo is still cached from the launch above, so no second prompt.
-  echo "[*] Kismet stopped; making log files deletable by $USER ..."
-  sudo -n chown -R "$USER:$USER" "$WARDIR" 2>/dev/null \
-    && echo "[*] Done -- $WARDIR is yours." \
-    || echo "[!] Could not chown $WARDIR (run: sudo chown -R $USER:$USER $WARDIR)"
+  echo "[*] Starting Kismet as $USER (logs -> $WARDIR) ..."
+  kismet "${KISMET_ARGS[@]}"
 fi
