@@ -11,7 +11,8 @@ PORT="${LISTEN_PORT:-8008}"
 URL="http://localhost:$PORT"
 
 # --- Capture settings: edit to match your adapters ---------------------------
-KISMET_ARGS=(--wardrive -c wlan1 -c wlan2 -c wlan3)
+# wlan1/2/3 = WiFi monitor adapters, hci0 = Bluetooth adapter (BLE scanning).
+KISMET_ARGS=(--wardrive -c wlan1 -c wlan2 -c wlan3 -c hci0)
 # -----------------------------------------------------------------------------
 
 disp_pid=""
