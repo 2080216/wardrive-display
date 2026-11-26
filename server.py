@@ -40,6 +40,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import adapters
 import gpsd_sky
 import rankings
+import tiles
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
@@ -75,6 +76,10 @@ KISMET_USER = _opt("KISMET_USER", "")
 KISMET_PASS = _opt("KISMET_PASS", "")
 LISTEN_PORT = int(_opt("LISTEN_PORT", "8008"))
 POLL_SECONDS = float(_opt("POLL_SECONDS", "1.0"))
+TILES = tiles.TileCache(
+    os.path.expanduser(_opt("TILE_CACHE", os.path.join(HERE, "tile-cache"))),
+    float(_opt("TILE_CACHE_MB", "500")),
+)
 SKY = gpsd_sky.Sky(_opt("GPSD_HOST", "localhost"), int(_opt("GPSD_PORT", "2947")))
 
 
@@ -764,6 +769,26 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
+
+    def _send_vendor(self):
+        """Serve bundled libraries (the map code) so the map works offline."""
+        rel = self.path.split("?", 1)[0].lstrip("/")
+        root = os.path.join(HERE, "vendor")
+        full = os.path.realpath(os.path.join(HERE, rel))
+        ctype = self.VENDOR_TYPES.get(os.path.splitext(full)[1])
+        if not full.startswith(root + os.sep) or not ctype or not os.path.isfile(full):
+            self._send(404, "not found", "text/plain")
+            return
+        with open(full, "rb") as fh:
+            data = fh.read()
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "max-age=86400")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _is_local(self):
         """True when the request comes from this laptop itself -- via
         localhost or via its own network address (e.g. 192.168.1.66:8008 in
@@ -836,6 +861,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"Kismet error ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/tiles/clear":
+            if self._local_json() is None:  # only from this laptop
+                return
+            removed = TILES.clear()
+            self._send(200, json.dumps({"ok": True, "removed": removed, **TILES.stats()}))
         elif self.path == "/api/rankings/refresh":
             started = RANKINGS.request_refresh()
             self._send(200, json.dumps({"ok": True, "started": started}))
@@ -859,6 +889,26 @@ class Handler(BaseHTTPRequestHandler):
                     self._send(200, fh.read(), "text/html; charset=utf-8")
             except FileNotFoundError:
                 self._send(500, "index.html missing", "text/plain")
+        elif self.path.startswith("/tiles/"):
+            zxy = TILES.parse(self.path)
+            if not zxy:
+                self._send(404, "bad tile", "text/plain")
+                return
+            data, src = TILES.get(*zxy)
+            if data is None:
+                self._send(503 if src == "offline" else 404, src, "text/plain")
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.send_header("X-Tile-Source", src)
+            self.end_headers()
+            self.wfile.write(data)
+        elif self.path.startswith("/vendor/"):
+            self._send_vendor()
+        elif self.path.startswith("/api/tiles"):
+            self._send(200, json.dumps(TILES.stats()))
         elif self.path.startswith("/api/stats"):
             with _lock:
                 body = dict(state, kismet_url=KISMET_URL)

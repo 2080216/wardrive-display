@@ -419,11 +419,13 @@
       <h2 id="mapTitle">ROUTE MAP</h2>
       <span class="stat"><b id="mapMiles">0.0</b> mi · <b id="mapSpeed">0</b> mph</span>
       <span class="stat" id="mapCounts"></span>
+      <span class="stat" id="mapCache" title="Map images saved on this laptop -- areas you've viewed show even with no internet"></span>
       <span class="tools">
         <button class="lchip" id="lyFollow" aria-pressed="true">Follow me</button>
         <button class="lchip" id="lyWifi" aria-pressed="true" style="--lc:var(--wifi)"><span class="sw"></span>WiFi</button>
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
         <button class="lchip" id="lyFit">Fit route</button>
+        <button class="lchip" id="mapClear" title="Delete the saved offline map images">Clear saved map</button>
         <button class="xbtn" id="mapClose" aria-label="Close map">×</button>
       </span>
     </div>
@@ -723,7 +725,7 @@ $("devFilters").addEventListener("click", ev => {
   renderDev();
 });
 
-// --- Route map (Leaflet + OpenStreetMap) -----------------------------------------
+// --- Route map (Leaflet + OpenStreetMap, images saved by the server for offline use) ---
 const mapDlg = $("mapDlg");
 const MAP = {map:null, route:null, me:null, wifi:null, bt:null, id:-1, n:0, pts:[], follow:true,
              timer:null, devTimer:null, fitted:false, pos:null};
@@ -732,11 +734,11 @@ function loadLeaflet(){
   return new Promise((ok, fail) => {
     const css = document.createElement("link");
     css.rel = "stylesheet";
-    css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+    css.href = "/vendor/leaflet/leaflet.css";
     document.head.appendChild(css);
     const js = document.createElement("script");
-    js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
-    js.onload = ok; js.onerror = () => fail(new Error("map library could not load (offline?)"));
+    js.src = "/vendor/leaflet/leaflet.js";
+    js.onload = ok; js.onerror = () => fail(new Error("map library missing from vendor/leaflet"));
     document.head.appendChild(js);
   });
 }
@@ -749,7 +751,8 @@ function segments(pts){
 function initMap(){
   if(MAP.map) return;
   MAP.map = L.map("map", {preferCanvas:true, zoomControl:true, worldCopyJump:true}).setView([39.5, -98.35], 4);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  // Served (and saved to disk) by the dashboard, so viewed areas work offline.
+  L.tileLayer("/tiles/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
   }).addTo(MAP.map);
@@ -816,6 +819,19 @@ function setFollow(on){
   $("lyFollow").setAttribute("aria-pressed", on);
   if(on && MAP.pos) MAP.map.setView(MAP.pos, Math.max(MAP.map.getZoom(), 15));
 }
+async function loadMapCache(){
+  let j;
+  try{ j = await (await fetch("/api/tiles", {cache:"no-store"})).json(); }catch(e){ return; }
+  $("mapCache").innerHTML = `Saved map <b>${fmt(j.tiles)}</b> tiles · <b>${Number(j.mb).toFixed(1)}</b> / ${j.max_mb} MB` +
+    (j.online ? "" : ` · <b style="color:var(--gps)">offline</b>`);
+}
+$("mapClear").onclick = async () => {
+  if(!confirm("Delete the saved offline map? Areas will need internet again until re-viewed.")) return;
+  let j = null;
+  try{ j = await (await fetch("/api/tiles/clear", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
+  if(!j || !j.ok){ alert(j && j.error ? "Can't clear: " + j.error : "Couldn't reach the dashboard server."); return; }
+  loadMapCache();
+};
 async function openMap(){
   mapDlg.showModal();
   try{ await loadLeaflet(); }
@@ -827,7 +843,8 @@ async function openMap(){
   loadMapDevices();
   clearInterval(MAP.timer); clearInterval(MAP.devTimer);
   MAP.timer = setInterval(loadTrack, 2000);
-  MAP.devTimer = setInterval(loadMapDevices, 15000);
+  MAP.devTimer = setInterval(() => { loadMapDevices(); loadMapCache(); }, 15000);
+  loadMapCache();
 }
 $("milesTile").addEventListener("click", openMap);
 $("milesTile").addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openMap(); } });

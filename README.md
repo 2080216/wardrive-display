@@ -120,8 +120,26 @@ name and MAC.
 
 The route is recorded alongside the odometer (a point every ~10 m, with gaps
 where the GPS dropped out or you paused), saved to `track.json`, and cleared by
-**Reset miles**. The map tiles and the Leaflet map library come from the
-internet, so the map needs a connection; everything else works offline.
+**Reset miles**.
+
+### Offline map
+
+The map library is bundled in `vendor/leaflet/` (Leaflet 1.9.4), and the
+map images go through the dashboard, which saves a copy of each one in
+`tile-cache/`. Anywhere you've viewed the map while online then shows with
+no internet. Look over the area at home before a drive and the map works
+on the road. Areas you haven't viewed stay blank until you're online.
+
+- Saved images are re-checked after 30 days when online. Offline, the saved
+  copy is used however old it is.
+- The folder is capped at 500 MB (`TILE_CACHE_MB`). Past that, the least
+  recently viewed images are deleted.
+- The map header shows how much is saved and says **offline** when the map
+  server can't be reached. **Clear saved map** deletes it all (from this
+  laptop only).
+- Only images the map actually displays are downloaded, at most 2 at a time.
+  OpenStreetMap's [tile policy](https://operations.osmfoundation.org/policies/tiles/)
+  forbids bulk pre-downloading, so there's no "download a region" button.
 
 ## WiFi network list
 
@@ -258,6 +276,8 @@ fetches now (at most once a minute). WiGLE ranks leave out WiGLE's
 | `POLL_SECONDS` | `1.0`                    | How often to poll Kismet        |
 | `GPSD_HOST`    | `localhost`              | gpsd for the satellite view     |
 | `GPSD_PORT`    | `2947`                   |                                 |
+| `TILE_CACHE`   | `tile-cache/` (in project) | Folder for the saved offline map |
+| `TILE_CACHE_MB`| `500`                    | Size cap for the saved map      |
 
 ## Notes
 
