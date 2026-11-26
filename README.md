@@ -180,15 +180,15 @@ account form, the switches only work from this computer.
 
 ## Automatic cleanup of empty logs
 
-Each launch deletes useless WiGLE logs from `~/WARDRIVES` (subfolders too)
-before Kismet starts: files **under 500 KB that contain no row with a GPS
-position**: empty or header-only logs from aborted runs, or runs recorded
-without a fix (WiGLE ignores rows without a location). Logs with any located
-row are always kept, as is anything written in the last 10 minutes. Each
-deletion is printed in the launcher window. Preview without deleting:
+Each launch deletes WiGLE logs **under 500 bytes** from `~/WARDRIVES`
+(subfolders included) before Kismet starts. Kismet's two header lines alone
+are ~305 bytes and each row ~124, so these are logs with no data or a single
+network, left by runs that were stopped right away. Anything written in the last 10 minutes
+is never touched, and each deletion is printed in the launcher window.
+Preview without deleting:
 
 ```bash
-python3 bin/clean-logs.py --dry-run          # options: --max-kb 500 --min-age 10
+python3 bin/clean-logs.py --dry-run          # options: --max-bytes 500 --min-age 10
 ```
 
 ## Viewing from another device (phone, tablet)
