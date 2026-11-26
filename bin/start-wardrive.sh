@@ -42,6 +42,15 @@ if pgrep -x kismet >/dev/null 2>&1; then
   echo "[*] Dashboard is open. Close this window to stop the display."
   wait "$disp_pid" 2>/dev/null
 else
-  echo "[*] Starting Kismet -- enter your password if prompted."
+  WARDIR="$HOME/WARDRIVES"
+  mkdir -p "$WARDIR"
+  cd "$WARDIR" || true          # Kismet writes its logs into the cwd
+  echo "[*] Starting Kismet (logs -> $WARDIR) -- enter your password if prompted."
   sudo kismet "${KISMET_ARGS[@]}"
+  # Kismet ran as root, so its new logs are root-owned. Hand them back to the
+  # user. sudo is still cached from the launch above, so no second prompt.
+  echo "[*] Kismet stopped; making log files deletable by $USER ..."
+  sudo -n chown -R "$USER:$USER" "$WARDIR" 2>/dev/null \
+    && echo "[*] Done -- $WARDIR is yours." \
+    || echo "[!] Could not chown $WARDIR (run: sudo chown -R $USER:$USER $WARDIR)"
 fi
