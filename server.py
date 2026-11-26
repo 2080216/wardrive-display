@@ -43,6 +43,7 @@ import rankings
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
+TRACK_FILE = os.path.join(HERE, "track.json")
 DRIVES_LOG = os.path.join(HERE, "drives.csv")
 DRIVE_START = time.time()
 DRIVE_FIELDS = [
@@ -178,6 +179,70 @@ def save_state():
         pass
 
 
+# ---------------------------------------------------------------------------
+# Route for the map: points recorded along with the odometer, reset with it.
+# A None entry marks a break (GPS lost / paused) so the map doesn't draw a
+# straight line across the gap.
+# ---------------------------------------------------------------------------
+track = {"id": 0, "points": [], "break": True}
+_track_saved = 0.0
+TRACK_STEP_MI = 0.0062  # record a point every ~10 m of movement
+TRACK_MAX = 200000
+
+
+def load_track():
+    try:
+        with open(TRACK_FILE) as fh:
+            saved = json.load(fh)
+        track["points"] = [p if p is None else [float(p[0]), float(p[1])]
+                           for p in saved.get("points", [])]
+        track["id"] = int(saved.get("id", 0))
+    except Exception:
+        pass
+    track["break"] = True
+
+
+def save_track(force=False):
+    global _track_saved
+    if not force and time.time() - _track_saved < 15:
+        return
+    _track_saved = time.time()
+    try:
+        with _lock:
+            data = json.dumps({"id": track["id"], "points": track["points"]})
+        tmp = TRACK_FILE + ".tmp"
+        with open(tmp, "w") as fh:
+            fh.write(data)
+        os.replace(tmp, TRACK_FILE)
+    except Exception:
+        pass
+
+
+def track_add(lat, lon):
+    """Call with _lock held, for each valid fix."""
+    pts = track["points"]
+    last = next((p for p in reversed(pts) if p is not None), None)
+    if last is not None and not track["break"]:
+        d = haversine_miles(last[0], last[1], lat, lon)
+        if d < TRACK_STEP_MI:
+            return
+        if d >= 0.5:          # glitch jump -- same filter as the odometer
+            return
+    if track["break"] and pts and pts[-1] is not None:
+        pts.append(None)
+    track["break"] = False
+    if len(pts) < TRACK_MAX:
+        pts.append([round(lat, 6), round(lon, 6)])
+
+
+def track_reset():
+    with _lock:
+        track["points"] = []
+        track["id"] = int(time.time())
+        track["break"] = True
+    save_track(force=True)
+
+
 _last_log_ts = 0.0
 
 
@@ -285,6 +350,169 @@ def kismet_post(path, payload, timeout=25):
         raise RuntimeError(f"Kismet not reachable ({e.reason})")
 
 
+BT_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.name", "name"],
+    ["kismet.device.base.manuf", "manuf"],
+    ["kismet.device.base.type", "type"],
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
+    ["kismet.device.base.signal/kismet.common.signal.max_signal", "best"],
+    ["kismet.device.base.first_time", "first"],
+    ["kismet.device.base.last_time", "last"],
+    ["kismet.device.base.packets.total", "packets"],
+]
+
+
+def bluetooth_devices():
+    """Every Bluetooth / BLE device Kismet has seen this session, newest first."""
+    out, seen = [], set()
+    for view in ("phy-Bluetooth", "phy-BTLE"):
+        try:
+            rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
+                                          {"fields": BT_FIELDS}, timeout=15) or "[]")
+        except RuntimeError:
+            continue  # view absent (e.g. no BTLE source) -- not an error
+        for r in rows:
+            if not isinstance(r, dict) or r.get("mac") in seen:
+                continue
+            seen.add(r.get("mac"))
+
+            manuf = r.get("manuf") or ""
+            out.append({
+                "mac": r.get("mac") or "",
+                "name": (r.get("name") or "").strip(),
+                "manuf": "" if manuf.lower() == "unknown" else manuf,
+                "type": r.get("type") or "",
+                "signal": _dbm(r.get("sig")),
+                "best": _dbm(r.get("best")),
+                "first": int(r.get("first") or 0),
+                "last": int(r.get("last") or 0),
+                "packets": int(r.get("packets") or 0),
+            })
+    out.sort(key=lambda d: -d["last"])
+    return out
+
+
+_SSID = "dot11.device/dot11.device.last_beaconed_ssid_record/dot11.advertisedssid."
+WIFI_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.name", "name"],
+    ["kismet.device.base.manuf", "manuf"],
+    ["kismet.device.base.channel", "channel"],
+    ["kismet.device.base.frequency", "freq"],
+    ["kismet.device.base.crypt", "crypt"],
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
+    ["kismet.device.base.signal/kismet.common.signal.max_signal", "best"],
+    ["kismet.device.base.first_time", "first"],
+    ["kismet.device.base.last_time", "last"],
+    ["kismet.device.base.packets.total", "packets"],
+    ["dot11.device/dot11.device.num_associated_clients", "clients"],
+    [_SSID + "ssid", "ssid"],
+    [_SSID + "cloaked", "cloaked"],
+    [_SSID + "wps_state", "wps"],
+]
+
+
+def _dbm(v):
+    try:
+        v = int(v)
+    except (TypeError, ValueError):
+        return None
+    return v if v < 0 else None  # 0 / 127 = no reading
+
+
+def _security(crypt):
+    """Kismet's crypt string -> (short label, enterprise?)."""
+    c = (crypt or "").upper()
+    ent = any(k in c for k in ("EAP", "MGT", "802.1X", "ENTERPRISE"))
+    for label in ("WPA3", "WPA2", "WPA", "WEP"):
+        if label in c:
+            return label, ent
+    return ("Open" if c in ("", "NONE", "OPEN") else (crypt or "").split()[0]), ent
+
+
+def _band(freq_khz, channel):
+    try:
+        f = float(freq_khz) / 1000  # MHz
+    except (TypeError, ValueError):
+        f = 0
+    if f:
+        return "2.4" if f < 3000 else "5" if f < 5925 else "6"
+    return "6" if "6e" in str(channel).lower() else ""
+
+
+def wifi_networks():
+    """Every WiFi access point Kismet has seen this session, newest first."""
+    rows = json.loads(kismet_post("/devices/views/phydot11_accesspoints/devices.json",
+                                  {"fields": WIFI_FIELDS}, timeout=15) or "[]")
+    out = []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        sec, ent = _security(r.get("crypt"))
+        ssid = (r.get("ssid") or r.get("name") or "").strip()
+        manuf = r.get("manuf") or ""
+        out.append({
+            "mac": r.get("mac") or "",
+            "name": ssid,
+            "hidden": bool(r.get("cloaked")) or not ssid,
+            "manuf": "" if manuf.lower() == "unknown" else manuf,
+            # Kismet writes 6 GHz channels like "37W6e"; the band is shown separately.
+            "channel": (re.match(r"\d+", str(r.get("channel") or "")) or [str(r.get("channel") or "")])[0],
+            "band": _band(r.get("freq"), r.get("channel")),
+            "security": sec,
+            "enterprise": ent,
+            "crypt": r.get("crypt") or "",
+            "wps": bool(r.get("wps")),
+            "clients": int(r.get("clients") or 0),
+            "signal": _dbm(r.get("sig")),
+            "best": _dbm(r.get("best")),
+            "first": int(r.get("first") or 0),
+            "last": int(r.get("last") or 0),
+            "packets": int(r.get("packets") or 0),
+        })
+    out.sort(key=lambda d: -d["last"])
+    return out
+
+
+_LOC = "kismet.device.base.location/kismet.common.location.avg_loc/kismet.common.location.geopoint"
+MAP_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.commonname", "name"],
+    ["kismet.device.base.crypt", "crypt"],
+    ["kismet.device.base.type", "type"],
+    ["kismet.device.base.last_time", "last"],
+    [_LOC, "loc"],
+]
+
+
+def map_devices(limit=3000):
+    """WiFi APs and Bluetooth devices that have a GPS location (Kismet's
+    average of where each was heard), newest first."""
+    out = {"wifi": [], "bt": []}
+    for key, views in (("wifi", ("phydot11_accesspoints",)), ("bt", ("phy-Bluetooth", "phy-BTLE"))):
+        for view in views:
+            try:
+                rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
+                                              {"fields": MAP_FIELDS}, timeout=15) or "[]")
+            except (RuntimeError, ValueError):
+                continue
+            for r in rows:
+                loc = r.get("loc") if isinstance(r, dict) else None
+                if not (isinstance(loc, list) and len(loc) == 2 and (loc[0] or loc[1])):
+                    continue  # never located (no GPS fix while heard)
+                name = r.get("name") or ""
+                out[key].append({
+                    "lat": round(float(loc[1]), 6), "lon": round(float(loc[0]), 6),
+                    "name": "" if name == r.get("mac") else name, "mac": r.get("mac") or "",
+                    "sec": _security(r.get("crypt"))[0] if key == "wifi" else "",
+                    "type": r.get("type") or "", "last": int(r.get("last") or 0),
+                })
+        out[key].sort(key=lambda d: -d["last"])
+        out[key] = out[key][:limit]
+    return out
+
+
 def _count_phys(phys):
     """Sum device counts per radio, tolerant of Kismet field-name variants."""
     wifi = ble = bt = other = 0
@@ -326,6 +554,7 @@ def poll_loop():
             paused = state["paused"]
         if paused:
             _last_point = None  # don't bridge distance across the pause gap
+            track["break"] = True
             time.sleep(POLL_SECONDS)
             continue
         try:
@@ -385,9 +614,12 @@ def poll_loop():
                         if 0.00124 < d < 0.5:
                             state["miles"] = round(state["miles"] + d, 3)
                     _last_point = (lat, lon)
+                    track_add(lat, lon)
                 else:
                     _last_point = None
+                    track["break"] = True
             save_state()
+            save_track()
         except urllib.error.HTTPError as e:
             with _lock:
                 state["online"] = False
@@ -439,6 +671,7 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 state["miles"] = 0.0
             save_state()
+            track_reset()  # the map's route follows the odometer
             self._send(200, json.dumps({"ok": True}))
         elif self.path == "/api/log-drive":
             row = log_drive("manual")
@@ -496,6 +729,43 @@ class Handler(BaseHTTPRequestHandler):
                 body = dict(state, kismet_url=KISMET_URL)
             body["sky"] = SKY.snapshot()
             self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/track"):
+            # Incremental: the page sends how many points it has (?from=N for
+            # route id ?id=X) and gets only the new ones.
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            try:
+                start = int((q.get("from") or ["0"])[0])
+                cid = int((q.get("id") or ["-1"])[0])
+            except ValueError:
+                start, cid = 0, -1
+            with _lock:
+                tid, pts = track["id"], track["points"]
+                if cid != tid or start > len(pts):
+                    start = 0
+                body = {"id": tid, "from": start, "points": pts[start:], "total": len(pts),
+                        "pos": [state["lat"], state["lon"]] if state["gps_active"] else None,
+                        "fix": state["gps_fix"], "miles": state["miles"],
+                        "speed_mph": state["speed_mph"]}
+            self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/map-devices"):
+            with _lock:
+                online = state["online"]
+            self._send(200, json.dumps(map_devices() if online else {"wifi": [], "bt": []}))
+        elif self.path.startswith("/api/wifi"):
+            with _lock:
+                online = state["online"]
+            try:
+                devices = wifi_networks() if online else []
+            except (RuntimeError, ValueError):
+                devices = []
+            self._send(200, json.dumps({"online": online, "now": int(time.time()),
+                                        "devices": devices}))
+        elif self.path.startswith("/api/bluetooth"):
+            with _lock:
+                online = state["online"]
+            devices = bluetooth_devices() if online else []
+            self._send(200, json.dumps({"online": online, "now": int(time.time()),
+                                        "devices": devices}))
         elif self.path.startswith("/api/adapters"):
             with _lock:
                 online = state["online"]
@@ -554,6 +824,7 @@ def _shutdown_server():
 def main():
     global _server
     load_state()
+    load_track()
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     RANKINGS.start()

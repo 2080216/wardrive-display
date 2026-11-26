@@ -73,6 +73,85 @@
   td{padding:5px 8px;border-bottom:1px solid #141c27}
   tbody tr:last-child td{border-bottom:none}
   @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
+  /* Clickable tile + Bluetooth device list */
+  .tile.click{cursor:pointer;transition:border-color .15s,transform .15s}
+  .tile.click:hover{border-color:var(--accent)}
+  .tile.click:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+  .tile .more{color:var(--accent);font-weight:700;margin-left:6px;white-space:nowrap}
+  dialog.btdlg{width:min(1100px,calc(100vw - 32px));height:min(820px,calc(100dvh - 32px));max-height:none;
+               padding:0;display:none;flex-direction:column;overflow:hidden;
+               background:var(--panel)}
+  dialog.btdlg[open]{display:flex}
+  dialog.btdlg{--accent:var(--bt)} dialog.btdlg.wifi{--accent:var(--wifi)}
+  .bthead{padding:14px 16px 10px;border-bottom:1px solid var(--edge);display:flex;flex-direction:column;gap:10px}
+  .bthead .row1{display:flex;align-items:center;gap:10px}
+  .bthead h2{margin:0;color:var(--accent);font-size:14px;letter-spacing:.12em}
+  .bthead .cnt{color:var(--dim);font-size:12.5px}
+  .bthead .xbtn{margin-left:auto;font-size:16px;line-height:1;padding:4px 10px}
+  .bthead .row2{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .bthead input[type=search]{flex:1 1 220px;min-width:0;background:var(--panel2);color:var(--ink);border:1px solid var(--edge);
+               border-radius:8px;padding:7px 10px;font:inherit;font-size:13.5px}
+  .bthead input[type=search]:focus{outline:none;border-color:var(--accent)}
+  .bthead select{background:var(--panel2);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:6px 8px;font:inherit;font-size:13px}
+  .bthead label{display:flex;align-items:center;gap:6px;margin:0;letter-spacing:0}
+  .bthead input[type=search]{width:auto}
+  .fchips{display:flex;gap:6px;flex-wrap:wrap}
+  .fchip{padding:5px 11px;border-radius:999px;font-size:12px}
+  .fchip[aria-pressed=true]{color:var(--ink);border-color:var(--accent);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+  .btbody{flex:1;overflow:auto}
+  .bttable{width:100%;border-collapse:collapse;font-size:13px}
+  .bttable th{position:sticky;top:0;background:var(--panel);z-index:1;text-align:left;padding:8px 10px;font-size:11px;
+              letter-spacing:.08em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--edge)}
+  .bttable td{padding:7px 10px;border-bottom:1px solid #141c27;vertical-align:middle}
+  .bttable .nc{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .bttable tr.fresh td:first-child{box-shadow:inset 3px 0 0 var(--miles)}
+  .dn{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
+  .dn.anon{color:var(--dim);font-weight:500;font-style:italic}
+  .mac{display:block;color:var(--dim);font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace;margin-top:1px}
+  .tbadge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;
+          background:color-mix(in srgb,var(--bt) 16%,transparent);color:var(--bt)}
+  .tbadge.classic{background:color-mix(in srgb,var(--wifi) 16%,transparent);color:var(--wifi)}
+  .tbadge.tracker,.tbadge.open{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+  .tbadge.wpa3{background:color-mix(in srgb,var(--miles) 16%,transparent);color:var(--miles)}
+  .tbadge.wpa2,.tbadge.wpa{background:color-mix(in srgb,var(--wifi) 16%,transparent);color:var(--wifi)}
+  .tbadge.wep{background:color-mix(in srgb,var(--gps) 18%,transparent);color:var(--gps)}
+  .tbadge.band{background:var(--panel2);color:var(--ink);border:1px solid var(--edge);font-weight:600}
+  .xtra{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+  .sigc{display:inline-flex;align-items:center;gap:6px;justify-content:flex-end}
+  .dim{color:var(--dim)}
+  .btempty{padding:40px 16px;text-align:center;color:var(--dim)}
+  .btfoot{padding:8px 16px;border-top:1px solid var(--edge);color:var(--dim);font-size:11.5px}
+  @media (max-width:700px){ .bttable .hide-sm{display:none} .bttable .sigc .bars{display:none}
+    .bttable td,.bttable th{padding:7px 6px} }
+
+  /* Route map */
+  dialog.mapdlg{width:min(1200px,calc(100vw - 32px));height:calc(100dvh - 32px);max-height:none;padding:0;
+                display:none;flex-direction:column;overflow:hidden;--accent:var(--miles)}
+  dialog.mapdlg[open]{display:flex}
+  .maphead{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap;padding:12px 16px;border-bottom:1px solid var(--edge)}
+  .maphead h2{margin:0;color:var(--miles);font-size:14px;letter-spacing:.12em}
+  .maphead .stat{color:var(--dim);font-size:12.5px;font-variant-numeric:tabular-nums}
+  .maphead .stat b{color:var(--ink)}
+  .maphead .tools{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .maphead .xbtn{font-size:16px;line-height:1;padding:4px 10px}
+  .lchip{padding:5px 11px;border-radius:999px;font-size:12px}
+  .lchip[aria-pressed=true]{color:var(--ink);border-color:var(--lc,var(--miles));background:color-mix(in srgb,var(--lc,var(--miles)) 18%,transparent)}
+  .lchip .sw{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lc,var(--miles));margin-right:6px}
+  #mapBox{flex:1;position:relative;background:#0b0d10}
+  #map{position:absolute;inset:0}
+  .mapmsg{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:500;background:#000c;color:var(--ink);
+          border:1px solid var(--edge);border-radius:10px;padding:8px 14px;font-size:13px;pointer-events:none;max-width:90%}
+  /* dark map tiles to match the dashboard */
+  #map.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
+  #map .leaflet-control-attribution{background:#000a;color:var(--dim)}
+  #map .leaflet-control-attribution a{color:var(--wifi)}
+  #map .leaflet-popup-content-wrapper,#map .leaflet-popup-tip{background:#0c0e12;color:var(--ink);border:1px solid var(--edge)}
+  #map .leaflet-popup-content{margin:10px 12px;font-size:12.5px;line-height:1.4}
+  #map .leaflet-bar a{background:#0c0e12;color:var(--ink);border-color:var(--edge)}
+  .pulse{width:16px;height:16px;border-radius:50%;background:var(--miles);border:3px solid #000;
+         box-shadow:0 0 0 0 color-mix(in srgb,var(--miles) 70%,transparent);animation:ping 1.6s infinite}
+  @keyframes ping{to{box-shadow:0 0 0 14px transparent}}
+
   /* GPS satellites */
   .gpsmid{display:flex;flex-direction:column;gap:10px;min-width:0}
   .gpsrow{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
@@ -93,26 +172,26 @@
   .satnote{color:var(--dim);font-size:12.5px}
 
   /* Adapters */
-  .adapters{display:flex;gap:10px;flex-wrap:wrap;align-items:stretch}
-  .adapters .alabel{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+  .adapters{display:flex;gap:6px;flex-wrap:wrap;align-items:stretch}
+  .adapters .alabel{color:var(--dim);font-size:11px;letter-spacing:.12em;text-transform:uppercase;
                     align-self:center;margin-right:2px}
-  .ad{--accent:var(--dim);display:flex;align-items:center;gap:10px;background:linear-gradient(180deg,var(--panel),var(--panel2));
-      border:1px solid var(--edge);border-left:3px solid var(--accent);border-radius:12px;padding:8px 10px 8px 12px;min-width:0}
+  .ad{--accent:var(--dim);display:flex;align-items:center;gap:6px;background:linear-gradient(180deg,var(--panel),var(--panel2));
+      border:1px solid var(--edge);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
   .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0}
-  .ad .aname{font-weight:800;font-size:14px;display:flex;align-items:center;gap:7px}
-  .ad .aname .k{color:var(--accent);font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-  .ad .astat{color:var(--dim);font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ad .aname{font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
+  .ad .aname .k{color:var(--accent);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+  .ad .astat{color:var(--dim);font-size:10px;line-height:1.25;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ad .astat.on{color:var(--miles)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
-  .ad .sdot{width:8px;height:8px;border-radius:50%;background:var(--edge);flex:none}
+  .ad .sdot{width:6px;height:6px;border-radius:50%;background:var(--edge);flex:none}
   .ad .sdot.on{background:var(--miles);box-shadow:0 0 8px var(--miles)}
   .ad .sdot.bad{background:var(--bad);box-shadow:0 0 8px var(--bad)}
-  .switch{all:unset;cursor:pointer;width:38px;height:22px;border-radius:999px;background:var(--edge);
+  .switch{all:unset;cursor:pointer;width:26px;height:15px;border-radius:999px;background:var(--edge);
           position:relative;flex:none;transition:background .15s}
-  .switch::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;
+  .switch::after{content:"";position:absolute;top:2px;left:2px;width:11px;height:11px;border-radius:50%;
           background:var(--dim);transition:transform .15s,background .15s}
   .switch[aria-checked=true]{background:color-mix(in srgb,var(--accent) 45%,var(--edge))}
-  .switch[aria-checked=true]::after{transform:translateX(16px);background:var(--ink)}
+  .switch[aria-checked=true]::after{transform:translateX(11px);background:var(--ink)}
   .switch:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .switch[disabled]{cursor:not-allowed;opacity:.4}
   .switch.busy::after{animation:pulse .8s infinite alternate}
@@ -128,13 +207,16 @@
   .bars.b2 i:nth-child(-n+2){background:var(--gps)}
   .bars.b3 i:nth-child(-n+3){background:var(--miles)}
   .bars.b4 i:nth-child(-n+4){background:var(--miles)}
-  .adnote{color:var(--dim);font-size:12px;align-self:center}
+  .ad .sig{gap:4px;margin-top:1px;font-size:9.5px;line-height:1.2}
+  .ad .bars{height:9px;gap:1px} .ad .bars i{width:2.5px}
+  .adnote{color:var(--dim);font-size:11px;align-self:center}
   .adnote.err{color:var(--bad)}
-  @media (max-width:540px){ .ad{flex:1 1 100%} .ad .astat{max-width:none} }
+  @media (max-width:540px){ .adapters .alabel{flex:1 1 100%}
+    .ad{flex:1 1 calc(50% - 3px);max-width:calc(50% - 3px)} .ad .astat{max-width:none} .ad .sig span{overflow:hidden;text-overflow:ellipsis} }
 
   /* Rankings */
   dialog.rankdlg{width:min(1100px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;
-                 padding:14px 16px 16px;background:linear-gradient(180deg,var(--panel),var(--panel2))}
+                 padding:14px 16px 16px;background:var(--panel)}
   .rhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
   .rhead button{padding:5px 12px;font-size:12px}
   .rhead .xbtn{font-size:16px;line-height:1;padding:4px 10px}
@@ -160,9 +242,11 @@
         color:var(--ink);padding:8px 10px;font-size:13px;text-decoration:none;letter-spacing:0;cursor:pointer}
   .menu button:hover,.menu a:hover{background:var(--panel2);color:var(--ink)}
   .menu .danger{color:var(--bad)}
+  /* Pop-ups: near-black versions of the panel colors (inherited by everything inside) */
+  dialog{--panel:#060709;--panel2:#0c0e12;--edge:#1a212c}
   dialog{margin:auto;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:14px;
          padding:18px 20px;width:min(380px,calc(100vw - 32px))}
-  dialog::backdrop{background:#000a}
+  dialog::backdrop{background:#000c}
   dialog h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px}
   dialog .klink{font-size:12.5px;color:var(--wifi)}
   dialog label{display:block;color:var(--dim);font-size:12px;letter-spacing:.06em;margin:12px 0 4px}
@@ -213,20 +297,23 @@
   </div>
 
   <div class="grid">
-    <div class="tile wifi">
+    <div class="tile wifi click" id="wifiTile" role="button" tabindex="0" aria-haspopup="dialog"
+         title="Show the WiFi networks found">
       <div class="label"><span class="ic"></span>WiFi Networks</div>
       <div><span class="num" id="wifi">0</span></div>
-      <div class="foot" id="wifiFoot">access points</div>
+      <div class="foot"><span id="wifiFoot">access points</span><span class="more">View list ›</span></div>
     </div>
-    <div class="tile bt">
+    <div class="tile bt click" id="btTile" role="button" tabindex="0" aria-haspopup="dialog"
+         title="Show the Bluetooth devices found">
       <div class="label"><span class="ic"></span>Bluetooth Found</div>
       <div><span class="num" id="bt">0</span></div>
-      <div class="foot" id="btFoot">BLE + classic</div>
+      <div class="foot"><span id="btFoot">BLE + classic</span><span class="more">View list ›</span></div>
     </div>
-    <div class="tile miles">
+    <div class="tile miles click" id="milesTile" role="button" tabindex="0" aria-haspopup="dialog"
+         title="Show your route on a map">
       <div class="label"><span class="ic"></span>Miles Driven</div>
       <div><span class="num" id="miles">0.0</span></div>
-      <div class="foot"><span id="speed">0</span> mph current</div>
+      <div class="foot"><span><span id="speed">0</span> mph current</span><span class="more">View map ›</span></div>
     </div>
     <div class="tile gps" id="gpsTile">
       <div class="label"><span class="ic"></span>GPS</div>
@@ -260,6 +347,38 @@
     </div>
     <div class="rgrid" id="rankGrid"></div>
     <div class="menu" id="siteMenu" hidden></div>
+  </dialog>
+
+  <dialog class="mapdlg" id="mapDlg" aria-labelledby="mapTitle">
+    <div class="maphead">
+      <h2 id="mapTitle">ROUTE MAP</h2>
+      <span class="stat"><b id="mapMiles">0.0</b> mi · <b id="mapSpeed">0</b> mph</span>
+      <span class="stat" id="mapCounts"></span>
+      <span class="tools">
+        <button class="lchip" id="lyFollow" aria-pressed="true">Follow me</button>
+        <button class="lchip" id="lyWifi" aria-pressed="true" style="--lc:var(--wifi)"><span class="sw"></span>WiFi</button>
+        <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
+        <button class="lchip" id="lyFit">Fit route</button>
+        <button class="xbtn" id="mapClose" aria-label="Close map">×</button>
+      </span>
+    </div>
+    <div id="mapBox"><div id="map" class="dark"></div><div class="mapmsg" id="mapMsg" hidden></div></div>
+  </dialog>
+
+  <dialog class="btdlg" id="devDlg" aria-labelledby="devTitle">
+    <div class="bthead">
+      <div class="row1">
+        <h2 id="devTitle">DEVICES</h2><span class="cnt" id="devCount"></span>
+        <button class="xbtn" id="devClose" aria-label="Close">×</button>
+      </div>
+      <div class="row2">
+        <input type="search" id="devSearch" aria-label="Search">
+        <label class="dim" style="font-size:12px">Sort <select id="devSort"></select></label>
+      </div>
+      <div class="fchips" id="devFilters" role="group" aria-label="Filter"></div>
+    </div>
+    <div class="btbody" id="devBody"></div>
+    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s.</div>
   </dialog>
   <dialog id="acctDlg">
     <form id="acctForm" method="dialog">
@@ -353,6 +472,263 @@ async function tick(){
     $("statustxt").textContent = "display server unreachable";
   }
 }
+// --- Device list window (WiFi networks / Bluetooth devices) ---------------------
+const devDlg = $("devDlg");
+const since = (ts, now) => {
+  if(!ts) return "—";
+  const s = Math.max(0, now - ts);
+  return s < 5 ? "now" : s < 60 ? s+"s ago" : s < 3600 ? Math.floor(s/60)+"m ago" : Math.floor(s/3600)+"h "+Math.floor(s%3600/60)+"m ago";
+};
+function sigBars(dbm){
+  const b = dbm == null ? 0 : dbm >= -55 ? 4 : dbm >= -67 ? 3 : dbm >= -78 ? 2 : dbm >= -90 ? 1 : 0;
+  return `<span class="bars b${b}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+}
+const sigCell = d => `<td class="nc"><span class="sigc" title="${d.best != null ? "strongest seen " + d.best + " dBm" : ""}">${sigBars(d.signal)}${d.signal != null ? d.signal + " dBm" : '<span class="dim">—</span>'}</span></td>`;
+const timeCells = (d, now) => `<td class="nc">${since(d.last, now)}</td><td class="nc hide-sm dim">${since(d.first, now)}</td>`;
+const btKind = t => /tracker/i.test(t) ? "tracker" : /BR\/EDR|classic/i.test(t) ? "classic" : "ble";
+const common = {
+  last:(a,b) => b.last - a.last, first:(a,b) => b.first - a.first, packets:(a,b) => b.packets - a.packets,
+  signal:(a,b) => (b.signal ?? -999) - (a.signal ?? -999),
+  name:(a,b) => (!a.name) - (!b.name) || (a.name||a.mac).localeCompare(b.name||b.mac),
+};
+
+const KINDS = {
+  wifi: {
+    title: "WIFI NETWORKS", url: "/api/wifi", noun: "networks",
+    search: "Search network name, BSSID or maker…",
+    match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
+    filters: [["all","All"],["named","Named"],["hidden","Hidden"],["open","Open"],["wpa3","WPA3"],
+              ["b24","2.4 GHz"],["b5","5 GHz"],["b6","6 GHz"],["now","Nearby now"]],
+    filter: (d, f) => f === "named" ? !d.hidden : f === "hidden" ? d.hidden : f === "open" ? d.security === "Open"
+      : f === "wpa3" ? d.security === "WPA3" : f === "b24" ? d.band === "2.4" : f === "b5" ? d.band === "5"
+      : f === "b6" ? d.band === "6" : true,
+    sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["clients","Clients"],["channel","Channel"],["first","First seen"]],
+    cmp: Object.assign({}, common, {
+      clients:(a,b) => b.clients - a.clients,
+      channel:(a,b) => (parseInt(a.channel)||999) - (parseInt(b.channel)||999),
+    }),
+    head: `<th>Network</th><th class="hide-sm">Maker</th><th>Security</th><th class="nc hide-sm">Channel</th>
+           <th class="nc hide-sm">Clients</th><th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
+    row: (d, now) => `
+      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span><span class="mac">${esc(d.mac)}</span></td>
+      <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+      <td><span class="tbadge ${esc(d.security.toLowerCase())}" title="${esc(d.crypt || "no encryption")}">${esc(d.security)}${d.enterprise ? " Ent" : ""}</span>${d.wps ? '<span class="xtra">WPS on</span>' : ""}</td>
+      <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra">${d.band} GHz</span>` : ""}</td>
+      <td class="nc hide-sm">${d.clients ? fmt(d.clients) : '<span class="dim">0</span>'}</td>
+      ${sigCell(d)}${timeCells(d, now)}`,
+  },
+  bt: {
+    title: "BLUETOOTH DEVICES", url: "/api/bluetooth", noun: "devices",
+    search: "Search name, MAC or maker…",
+    match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
+    filters: [["all","All"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"]],
+    filter: (d, f) => f === "named" ? !!d.name : f === "tracker" ? btKind(d.type) === "tracker"
+      : f === "ble" ? btKind(d.type) !== "classic" : f === "classic" ? btKind(d.type) === "classic" : true,
+    sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["first","First seen"],["packets","Packets"]],
+    cmp: common,
+    head: `<th>Device</th><th class="hide-sm">Maker</th><th>Type</th><th class="nc">Signal</th>
+           <th class="nc">Last seen</th><th class="nc hide-sm">First seen</th><th class="nc hide-sm">Packets</th>`,
+    row: (d, now) => {
+      const k = btKind(d.type), label = k === "tracker" ? "Tracker" : k === "classic" ? "Classic" : "BLE";
+      return `
+      <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span><span class="mac">${esc(d.mac)}</span></td>
+      <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+      <td><span class="tbadge ${k}" title="${esc(d.type)}">${label}</span></td>
+      ${sigCell(d)}${timeCells(d, now)}<td class="nc hide-sm">${fmt(d.packets)}</td>`;
+    },
+  },
+};
+const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true};
+
+function renderDev(){
+  if(!devDlg.open || !DEV.kind) return;
+  const K = KINDS[DEV.kind], q = $("devSearch").value.trim().toLowerCase(), now = DEV.now, f = DEV.filter;
+  const list = DEV.devices.filter(d => (f === "all" || (f === "now" ? now - d.last <= 30 : K.filter(d, f)))
+                                    && (!q || K.match(d, q)));
+  list.sort(K.cmp[$("devSort").value] || K.cmp.last);
+  const total = DEV.devices.length;
+  $("devCount").textContent = list.length === total ? `${fmt(total)} found` : `${fmt(list.length)} of ${fmt(total)}`;
+  const body = $("devBody");
+  if(!DEV.online){ body.innerHTML = `<div class="btempty">Kismet is offline — start it to see ${K.noun}.</div>`; return; }
+  if(!list.length){ body.innerHTML = `<div class="btempty">${total ? `No ${K.noun} match.` : `No ${K.noun} yet.`}</div>`; return; }
+  const shown = list.slice(0, 600);
+  const keep = body.scrollTop;
+  body.innerHTML = `<table class="bttable"><thead><tr>${K.head}</tr></thead><tbody>` +
+    shown.map(d => `<tr class="${now - d.last <= 30 ? "fresh" : ""}">${K.row(d, now)}</tr>`).join("") + `</tbody></table>` +
+    (list.length > shown.length ? `<div class="btempty">Showing the first ${shown.length} of ${fmt(list.length)} — search or filter to narrow down.</div>` : "");
+  body.scrollTop = keep;  // don't jump to the top on each 5 s refresh
+}
+async function loadDev(){
+  const kind = DEV.kind;
+  try{
+    const j = await (await fetch(KINDS[kind].url, {cache:"no-store"})).json();
+    if(kind !== DEV.kind) return;  // switched lists while loading
+    DEV.devices = j.devices || []; DEV.now = j.now || Math.floor(Date.now()/1000); DEV.online = j.online;
+  }catch(e){ DEV.online = false; }
+  renderDev();
+}
+function openDev(kind){
+  const K = KINDS[kind];
+  DEV.kind = kind; DEV.devices = []; DEV.filter = "all";
+  devDlg.classList.toggle("wifi", kind === "wifi");
+  $("devTitle").textContent = K.title;
+  $("devCount").textContent = "";
+  $("devSearch").value = ""; $("devSearch").placeholder = K.search;
+  $("devSort").innerHTML = K.sorts.map(([v,l]) => `<option value="${v}">${l}</option>`).join("");
+  $("devFilters").innerHTML = K.filters.map(([v,l], i) =>
+    `<button class="fchip" data-f="${v}" aria-pressed="${i === 0}">${l}</button>`).join("");
+  $("devBody").innerHTML = `<div class="btempty">Loading…</div>`;
+  devDlg.showModal();
+  loadDev();
+  clearInterval(DEV.timer);
+  DEV.timer = setInterval(loadDev, 5000);
+}
+for(const [tile, kind] of [["wifiTile","wifi"],["btTile","bt"]]){
+  $(tile).addEventListener("click", () => openDev(kind));
+  $(tile).addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openDev(kind); } });
+}
+$("devClose").onclick = () => devDlg.close();
+devDlg.addEventListener("close", () => { clearInterval(DEV.timer); DEV.kind = null; });
+devDlg.addEventListener("click", ev => {
+  if(ev.target !== devDlg) return;
+  const r = devDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) devDlg.close();
+});
+$("devSearch").addEventListener("input", renderDev);
+$("devSort").addEventListener("change", renderDev);
+$("devFilters").addEventListener("click", ev => {
+  const b = ev.target.closest(".fchip"); if(!b) return;
+  DEV.filter = b.dataset.f;
+  $("devFilters").querySelectorAll(".fchip").forEach(x => x.setAttribute("aria-pressed", x === b));
+  renderDev();
+});
+
+// --- Route map (Leaflet + OpenStreetMap) -----------------------------------------
+const mapDlg = $("mapDlg");
+const MAP = {map:null, route:null, me:null, wifi:null, bt:null, id:-1, n:0, pts:[], follow:true,
+             timer:null, devTimer:null, fitted:false, pos:null};
+function loadLeaflet(){
+  if(window.L) return Promise.resolve();
+  return new Promise((ok, fail) => {
+    const css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css";
+    document.head.appendChild(css);
+    const js = document.createElement("script");
+    js.src = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js";
+    js.onload = ok; js.onerror = () => fail(new Error("map library could not load (offline?)"));
+    document.head.appendChild(js);
+  });
+}
+function mapMsg(t){ $("mapMsg").textContent = t || ""; $("mapMsg").hidden = !t; }
+function segments(pts){
+  const out = [[]];
+  for(const p of pts){ if(p === null){ if(out[out.length-1].length) out.push([]); } else out[out.length-1].push(p); }
+  return out.filter(s => s.length);
+}
+function initMap(){
+  if(MAP.map) return;
+  MAP.map = L.map("map", {preferCanvas:true, zoomControl:true, worldCopyJump:true}).setView([39.5, -98.35], 4);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+  }).addTo(MAP.map);
+  MAP.route = L.layerGroup().addTo(MAP.map);
+  MAP.wifi = L.layerGroup().addTo(MAP.map);
+  MAP.bt = L.layerGroup();
+  // dragging the map stops "Follow me" so it doesn't snap back
+  MAP.map.on("dragstart", () => setFollow(false));
+}
+function drawRoute(){
+  MAP.route.clearLayers();
+  for(const seg of segments(MAP.pts)){
+    L.polyline(seg, {color:"#2fe08a", weight:5, opacity:.9}).addTo(MAP.route);
+  }
+}
+async function loadTrack(){
+  let j;
+  try{ j = await (await fetch(`/api/track?id=${MAP.id}&from=${MAP.n}`, {cache:"no-store"})).json(); }
+  catch(e){ mapMsg("Display server unreachable"); return; }
+  if(j.id !== MAP.id || j.from === 0){ MAP.pts = []; MAP.fitted = false; }
+  MAP.id = j.id;
+  MAP.pts = MAP.pts.concat(j.points);
+  MAP.n = j.total;
+  if(j.points.length || j.from === 0) drawRoute();
+  $("mapMiles").textContent = Number(j.miles).toFixed(1);
+  $("mapSpeed").textContent = j.speed_mph ?? 0;
+  MAP.pos = j.pos;
+  if(j.pos){
+    if(!MAP.me){
+      MAP.me = L.marker(j.pos, {icon: L.divIcon({className:"", html:'<div class="pulse"></div>', iconSize:[16,16]}),
+                                zIndexOffset:1000, title:"You are here"}).addTo(MAP.map);
+    } else MAP.me.setLatLng(j.pos);
+  } else if(MAP.me){ MAP.me.remove(); MAP.me = null; }
+  const real = MAP.pts.filter(p => p);
+  if(!j.pos && !real.length) mapMsg("No GPS fix yet — your route will appear here as you drive.");
+  else if(!j.pos) mapMsg("GPS fix lost — showing the route so far.");
+  else mapMsg("");
+  if(MAP.follow && j.pos){
+    MAP.map.setView(j.pos, Math.max(MAP.map.getZoom(), 15), {animate:true});
+  } else if(!MAP.fitted && real.length){
+    MAP.map.fitBounds(L.latLngBounds(real), {padding:[30,30], maxZoom:16});
+    MAP.fitted = true;
+  }
+}
+async function loadMapDevices(){
+  let j;
+  try{ j = await (await fetch("/api/map-devices", {cache:"no-store"})).json(); }catch(e){ return; }
+  const pop = (d, extra) => `<b>${esc(d.name || "(no name)")}</b><br><span style="font-family:monospace">${esc(d.mac)}</span>${extra}`;
+  MAP.wifi.clearLayers();
+  for(const d of j.wifi || []){
+    const open = d.sec === "Open";
+    L.circleMarker([d.lat, d.lon], {radius:4, weight:1, color:"#000", fillColor: open ? "#ff5c6c" : "#3da5ff", fillOpacity:.9})
+      .bindPopup(pop(d, `<br>${esc(d.sec)}`)).addTo(MAP.wifi);
+  }
+  MAP.bt.clearLayers();
+  for(const d of j.bt || []){
+    L.circleMarker([d.lat, d.lon], {radius:3.5, weight:1, color:"#000", fillColor:"#9b7bff", fillOpacity:.9})
+      .bindPopup(pop(d, `<br>${esc(d.type)}`)).addTo(MAP.bt);
+  }
+  $("mapCounts").innerHTML = `<b>${fmt((j.wifi||[]).length)}</b> WiFi · <b>${fmt((j.bt||[]).length)}</b> BT located`;
+}
+function setFollow(on){
+  MAP.follow = on;
+  $("lyFollow").setAttribute("aria-pressed", on);
+  if(on && MAP.pos) MAP.map.setView(MAP.pos, Math.max(MAP.map.getZoom(), 15));
+}
+async function openMap(){
+  mapDlg.showModal();
+  try{ await loadLeaflet(); }
+  catch(e){ mapMsg("Couldn't load the map — " + e.message); return; }
+  initMap();
+  MAP.map.invalidateSize();
+  MAP.fitted = false;
+  await loadTrack();
+  loadMapDevices();
+  clearInterval(MAP.timer); clearInterval(MAP.devTimer);
+  MAP.timer = setInterval(loadTrack, 2000);
+  MAP.devTimer = setInterval(loadMapDevices, 15000);
+}
+$("milesTile").addEventListener("click", openMap);
+$("milesTile").addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openMap(); } });
+$("mapClose").onclick = () => mapDlg.close();
+mapDlg.addEventListener("close", () => { clearInterval(MAP.timer); clearInterval(MAP.devTimer); });
+$("lyFollow").onclick = () => setFollow(!MAP.follow);
+$("lyFit").onclick = () => {
+  const real = MAP.pts.filter(p => p);
+  if(!MAP.map || !real.length) return;
+  setFollow(false);
+  MAP.map.fitBounds(L.latLngBounds(real), {padding:[30,30], maxZoom:16});
+};
+for(const [btn, key] of [["lyWifi","wifi"],["lyBt","bt"]]){
+  $(btn).onclick = () => {
+    if(!MAP.map) return;
+    const on = !MAP.map.hasLayer(MAP[key]);
+    on ? MAP[key].addTo(MAP.map) : MAP[key].remove();
+    $(btn).setAttribute("aria-pressed", on);
+  };
+}
+
 function renderSky(k){
   const box = $("sky"), cnt = $("satCount");
   if(!k || !k.gpsd){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">gpsd not running — no satellite data</div>`; return; }

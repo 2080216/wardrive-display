@@ -3,3 +3,5 @@ state.json
 __pycache__/
 *.pyc
 drives.csv
+track.json
+track.json.tmp

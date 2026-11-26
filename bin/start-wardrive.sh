@@ -10,10 +10,58 @@ PROJECT="$HOME/Projects/wardrive-display"
 PORT="${LISTEN_PORT:-8008}"
 URL="http://localhost:$PORT"
 
-# --- Capture settings: edit to match your adapters ---------------------------
-# wlan1/2/3 = WiFi monitor adapters, hci0 = Bluetooth adapter (BLE scanning).
-KISMET_ARGS=(--wardrive -c wlan1 -c wlan2 -c wlan3 -c hci0)
-# -----------------------------------------------------------------------------
+# --- Capture settings ----------------------------------------------------------
+# Adapters are detected at launch -- only what's plugged in is handed to Kismet:
+#   * every WiFi interface that supports monitor mode
+#   * every Bluetooth adapter (hciN)
+# The WiFi interface carrying your internet connection is skipped so Kismet
+# doesn't take it over. List anything else to leave out here:
+EXCLUDE=()          # e.g. EXCLUDE=(wlan2 hci1)
+# More adapters can still be switched on later from the dashboard's Adapters strip.
+# --------------------------------------------------------------------------------
+
+excluded() { local x; for x in "${EXCLUDE[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
+
+monitor_capable() {  # $1 = phy name; true if "* monitor" is a supported mode
+  iw phy "$1" info 2>/dev/null | awk '
+    /Supported interface modes:/ {m=1; next}
+    m && /^[[:space:]]+\*/ { if ($2 == "monitor") found=1; next }
+    m {m=0}
+    END {exit !found}'
+}
+
+detect_adapters() {
+  local route_if dev name phy
+  route_if=$(ip -o route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+  # One interface per physical card (phy). Kismet leaves a monitor interface
+  # behind (wlan1 -> wlan1mon); handing it both would make two sources fight
+  # over one radio. Prefer the normal interface -- Kismet reuses the monitor one.
+  declare -A pick=()
+  for dev in /sys/class/net/*; do
+    name=${dev##*/}
+    [ -e "$dev/phy80211" ] || continue
+    phy=$(cat "$dev/phy80211/name" 2>/dev/null)
+    if [ -z "${pick[$phy]:-}" ] || [ "$(cat "/sys/class/net/${pick[$phy]}/type" 2>/dev/null)" = 803 ]; then
+      [ "$(cat "$dev/type" 2>/dev/null)" = 803 ] && [ -n "${pick[$phy]:-}" ] || pick[$phy]=$name
+    fi
+  done
+  for phy in $(printf '%s\n' "${!pick[@]}" | sort); do
+    name=${pick[$phy]}
+    if excluded "$name"; then echo "    - $name: excluded in launcher" >&2; continue; fi
+    if [ "$name" = "$route_if" ]; then echo "    - $name: skipped (your internet connection)" >&2; continue; fi
+    if ! monitor_capable "$phy"; then echo "    - $name: skipped (no monitor mode)" >&2; continue; fi
+    echo "    + $name: WiFi" >&2
+    printf '%s\n' "$name"
+  done
+  for dev in /sys/class/bluetooth/hci*; do
+    [ -e "$dev" ] || continue
+    name=${dev##*/}
+    case "$name" in *:*) continue ;; esac   # hci0:1 etc. are connections, not adapters
+    if excluded "$name"; then echo "    - $name: excluded in launcher" >&2; continue; fi
+    echo "    + $name: Bluetooth" >&2
+    printf '%s\n' "$name"
+  done
+}
 
 disp_pid=""
 cleanup() { [ -n "$disp_pid" ] && kill "$disp_pid" 2>/dev/null; }
@@ -53,6 +101,13 @@ else
   # from a past `sudo kismet` can't be removed here -- run once, by hand:
   #   sudo rm /tmp/.kismet_cap_linux_wifi_interface_lock
   rm -f /tmp/.kismet_cap_linux_wifi_interface_lock 2>/dev/null || true
-  echo "[*] Starting Kismet as $USER (logs -> $WARDIR) ..."
+  echo "[*] Looking for capture adapters ..."
+  KISMET_ARGS=(--wardrive)
+  while IFS= read -r a; do KISMET_ARGS+=(-c "$a"); done < <(detect_adapters)
+  if [ ${#KISMET_ARGS[@]} -eq 1 ]; then
+    echo "[!] No usable adapters plugged in. Kismet will start anyway; plug one in"
+    echo "    and switch it on from the dashboard's Adapters strip."
+  fi
+  echo "[*] Starting Kismet as $USER (logs -> $WARDIR): kismet ${KISMET_ARGS[*]}"
   kismet "${KISMET_ARGS[@]}"
 fi

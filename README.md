@@ -45,8 +45,12 @@ to `state.json` so it survives a restart mid-drive).
 ## One-click desktop launcher
 
 `bin/start-wardrive.sh` starts the display, opens the dashboard in your browser,
-and launches Kismet (`sudo kismet --wardrive -c wlan1 -c wlan2 -c wlan3`). Edit
-the `KISMET_ARGS` line in that script to match your adapters.
+and launches Kismet in wardrive mode with **whatever adapters are plugged in**:
+every WiFi card that supports monitor mode and every Bluetooth adapter (`hciN`).
+It skips the WiFi interface carrying your internet connection and cards without
+monitor mode, and prints what it picked. To leave an adapter out, add it to
+`EXCLUDE=(...)` near the top of the script. If nothing usable is plugged in,
+Kismet still starts and you can switch adapters on later from the dashboard.
 
 Install the KDE icon (app menu + desktop):
 
@@ -104,6 +108,40 @@ sudo visudo -c   # verify
 Stop falls back to this automatically; without it, it reports
 *"Kismet NOT killed (no sudo rule)"*. Not needed when Kismet runs as your user.
 
+## Route map
+
+Click the **Miles Driven** tile for a map of the drive (OpenStreetMap, shown
+dark to match the dashboard): your route as a green line, a pulsing dot where
+you are now, and dots for the WiFi networks (blue; red = open) and Bluetooth
+devices (purple) Kismet has located. **Follow me** keeps the map centred on
+you (dragging the map turns it off); **Fit route** zooms to the whole drive;
+the WiFi / Bluetooth chips show or hide those layers. Click a dot for its
+name and MAC.
+
+The route is recorded alongside the odometer (a point every ~10 m, with gaps
+where the GPS dropped out or you paused), saved to `track.json`, and cleared by
+**Reset miles**. The map tiles and the Leaflet map library come from the
+internet, so the map needs a connection; everything else works offline.
+
+## WiFi network list
+
+Click the **WiFi Networks** tile to list every access point Kismet has seen
+this session: network name (or "hidden network"), BSSID, maker, security
+(Open / WEP / WPA / WPA2 / WPA3, "Ent" for enterprise, plus "WPS on"),
+channel and band, connected clients, signal, and first/last seen. Filter to
+Named, Hidden, Open, WPA3, 2.4 / 5 / 6 GHz or **Nearby now**; sort by last
+seen, signal, name, clients, channel or first seen.
+
+## Bluetooth device list
+
+Click the **Bluetooth Found** tile to open a list of every Bluetooth / BLE
+device Kismet has seen this session: name (or "no name"), MAC, maker, type
+(BLE, Classic, or **Tracker** for things like AirTags and Tiles), current
+signal, and first/last seen. Search by name, MAC or maker; filter to Named,
+Trackers, BLE, Classic or **Nearby now** (heard in the last 30 s); sort by last
+seen, signal, name, first seen or packets. It refreshes every 5 seconds while
+open.
+
 ## GPS satellites
 
 The GPS tile shows how many satellites are **locked** (used in the fix) out of
@@ -121,8 +159,8 @@ it's capturing (with a packet count), off, or in error, and flags problems such
 as a WiFi card with no monitor mode or a source that's no longer plugged in.
 
 The switch turns an adapter on or off **in the running Kismet** (it adds the
-adapter as a capture source, or closes it). This lasts until Kismet stops; the
-launcher's `KISMET_ARGS` still decides what starts automatically. With Kismet
+adapter as a capture source, or closes it). This lasts until Kismet stops; on
+the next launch the launcher picks adapters again from what's plugged in. With Kismet
 off, the strip still lists the hardware but the switches are disabled. Like the
 account form, the switches only work from this computer.
 

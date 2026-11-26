@@ -240,6 +240,26 @@ def collect(kismet_get, kismet_online, kismet_post=None):
             if not running and not r["error"]:
                 r["active"] = False  # closed by the user: show as off
 
+    # Drop duplicates of one physical card:
+    #  * the monitor interface Kismet creates for a source (wlan1 -> wlan1mon)
+    #  * Kismet's userspace "usbwifi" listing (e.g. mt7921-0) of a card the
+    #    kernel driver already handles, unless the user actually runs it.
+    capture_ifaces = set()
+    if kismet_online:
+        for s_ in sources:
+            ci = s_.get("kismet.datasource.capture_interface") or ""
+            if ci and ci != (s_.get("kismet.datasource.interface") or ""):
+                capture_ifaces.add(ci)
+    for name in list(rows):
+        r = rows[name]
+        if name in capture_ifaces and not r["active"]:
+            del rows[name]
+        elif r["label"] == "WiFi (USB userspace)" and not r["active"] and \
+                any(x["kind"] == "wifi" and x["present"] and x["label"] == "WiFi"
+                    for x in rows.values()):
+            del rows[name]
+    order[:] = [n for n in order if n in rows]
+
     # Notes for things Kismet can't use (or hardware gone).
     for r in rows.values():
         if r["kind"] == "wifi" and r["monitor"] is False:
