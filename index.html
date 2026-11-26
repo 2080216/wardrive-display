@@ -163,6 +163,19 @@
          box-shadow:0 0 0 0 color-mix(in srgb,var(--miles) 70%,transparent);animation:ping 1.6s infinite}
   @keyframes ping{to{box-shadow:0 0 0 14px transparent}}
 
+  /* Total devices button + kind badges */
+  .totbtn{all:unset;cursor:pointer;color:var(--dim);font-size:13px;border-radius:8px;padding:4px 8px;margin:-4px -8px;
+          border:1px solid transparent;display:inline-flex;align-items:center;gap:4px}
+  .totbtn b{color:var(--ink);font-variant-numeric:tabular-nums}
+  .totbtn .more{color:var(--ink);font-weight:700;margin-left:6px}
+  .totbtn:hover{border-color:var(--edge);background:var(--panel)}
+  .totbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  dialog.btdlg.all{--accent:var(--ink)}
+  .kbadge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
+  .kbadge.wifi{background:color-mix(in srgb,var(--wifi) 16%,transparent);color:var(--wifi)}
+  .kbadge.bt{background:color-mix(in srgb,var(--bt) 18%,transparent);color:var(--bt)}
+  .kbadge.other{background:color-mix(in srgb,var(--gps) 16%,transparent);color:var(--gps)}
+
   /* GPS details window */
   dialog.gpsdlg{width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;--accent:var(--gps)}
   .gpshead{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--edge);
@@ -372,7 +385,8 @@
   </div>
 
   <div class="bar">
-    <span>Total devices: <b id="total">0</b></span>
+    <button class="totbtn" id="totalBtn" aria-haspopup="dialog" title="Show every device found">
+      Total devices: <b id="total">0</b><span class="more">View all ›</span></button>
     <span>Updated <b id="age">—</b></span>
     <span id="errbox" class="err"></span>
     <span style="margin-left:auto;display:flex;gap:8px">
@@ -596,6 +610,29 @@ const KINDS = {
     },
   },
 };
+KINDS.all = {
+  title: "ALL DEVICES", url: "/api/all-devices", noun: "devices",
+  search: "Search name, MAC, maker or type…",
+  match: (d, q) => [d.name, d.mac, d.manuf, d.detail].some(x => (x || "").toLowerCase().includes(q)),
+  filters: [["all","All"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"]],
+  filter: (d, f) => f === "named" ? !!d.name && !d.hidden : (f === "wifi" || f === "bt" || f === "other") ? d.kind === f : true,
+  sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["kind","Type"],["first","First seen"]],
+  cmp: Object.assign({}, common, {kind:(a,b) => a.kind.localeCompare(b.kind) || b.last - a.last}),
+  head: `<th>Device</th><th>Type</th><th class="hide-sm">Maker</th><th class="hide-sm">Details</th>
+         <th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
+  row: (d, now) => {
+    const label = {wifi:"WiFi", bt:"Bluetooth", other:"Other"}[d.kind] || d.kind;
+    const anon = !d.name || d.hidden;
+    const nm = anon ? (d.kind === "wifi" ? "hidden network" : "no name") : esc(d.name);
+    const tracker = d.kind === "bt" && /tracker/i.test(d.detail || "");
+    return `
+    <td><span class="dn${anon ? " anon" : ""}">${nm}</span><span class="mac">${esc(d.mac)}</span></td>
+    <td><span class="kbadge ${esc(d.kind)}">${label}</span>${tracker ? ' <span class="tbadge tracker">Tracker</span>' : ""}</td>
+    <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+    <td class="hide-sm dim">${esc(d.detail || "")}</td>
+    ${sigCell(d)}${timeCells(d, now)}`;
+  },
+};
 const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true};
 
 function renderDev(){
@@ -629,6 +666,7 @@ function openDev(kind){
   const K = KINDS[kind];
   DEV.kind = kind; DEV.devices = []; DEV.filter = "all";
   devDlg.classList.toggle("wifi", kind === "wifi");
+  devDlg.classList.toggle("all", kind === "all");
   $("devTitle").textContent = K.title;
   $("devCount").textContent = "";
   $("devSearch").value = ""; $("devSearch").placeholder = K.search;
@@ -641,6 +679,7 @@ function openDev(kind){
   clearInterval(DEV.timer);
   DEV.timer = setInterval(loadDev, 5000);
 }
+$("totalBtn").addEventListener("click", () => openDev("all"));
 for(const [tile, kind] of [["wifiTile","wifi"],["btTile","bt"]]){
   $(tile).addEventListener("click", () => openDev(kind));
   $(tile).addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openDev(kind); } });

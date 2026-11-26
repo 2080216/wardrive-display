@@ -132,6 +132,14 @@ channel and band, connected clients, signal, and first/last seen. Filter to
 Named, Hidden, Open, WPA3, 2.4 / 5 / 6 GHz or **Nearby now**; sort by last
 seen, signal, name, clients, channel or first seen.
 
+## All devices
+
+Click **Total devices** (bottom left) for one combined list of everything
+behind that number: WiFi networks, Bluetooth devices, and devices from any
+other radio Kismet is capturing (SDR sensors, ADS-B, ...). Each row has a type
+badge; filter to WiFi, Bluetooth, Other radios, Named or Nearby now, and sort
+by last seen, signal, name, type or first seen.
+
 ## Bluetooth device list
 
 Click the **Bluetooth Found** tile to open a list of every Bluetooth / BLE

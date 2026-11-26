@@ -513,6 +513,59 @@ def map_devices(limit=3000):
     return out
 
 
+OTHER_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.name", "name"],
+    ["kismet.device.base.manuf", "manuf"],
+    ["kismet.device.base.type", "type"],
+    ["kismet.device.base.phyname", "phy"],
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
+    ["kismet.device.base.first_time", "first"],
+    ["kismet.device.base.last_time", "last"],
+]
+
+
+def all_devices():
+    """Everything behind the 'Total devices' count: WiFi networks, Bluetooth
+    devices, and devices from any other radio (SDR sensors, ADS-B, ...)."""
+    out = []
+    try:
+        for d in wifi_networks():
+            sec = d["security"] + (" Ent" if d["enterprise"] else "")
+            out.append(dict(d, kind="wifi", detail=sec + (f" · ch {d['channel']}" if d["channel"] else "")))
+    except (RuntimeError, ValueError):
+        pass
+    for d in bluetooth_devices():
+        out.append(dict(d, kind="bt", detail=d["type"]))
+    try:
+        views = kismet_get("/devices/views/all_views.json") or []
+    except Exception:
+        views = []
+    skip = {"phy-IEEE802.11", "phy-Bluetooth", "phy-BTLE"}
+    for v in views:
+        vid = v.get("kismet.devices.view.id", "")
+        if not vid.startswith("phy-") or vid in skip or not int(v.get("kismet.devices.view.size", 0) or 0):
+            continue
+        try:
+            rows = json.loads(kismet_post(f"/devices/views/{urllib.parse.quote(vid)}/devices.json",
+                                          {"fields": OTHER_FIELDS}, timeout=15) or "[]")
+        except (RuntimeError, ValueError):
+            continue
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            manuf = r.get("manuf") or ""
+            out.append({
+                "kind": "other", "mac": r.get("mac") or "", "name": (r.get("name") or "").strip(),
+                "manuf": "" if manuf.lower() == "unknown" else manuf,
+                "detail": " · ".join(x for x in (r.get("phy"), r.get("type")) if x),
+                "signal": _dbm(r.get("sig")), "best": None,
+                "first": int(r.get("first") or 0), "last": int(r.get("last") or 0),
+            })
+    out.sort(key=lambda d: -d["last"])
+    return out
+
+
 def _count_phys(phys):
     """Sum device counts per radio, tolerant of Kismet field-name variants."""
     wifi = ble = bt = other = 0
@@ -757,6 +810,11 @@ class Handler(BaseHTTPRequestHandler):
             with _lock:
                 online = state["online"]
             self._send(200, json.dumps(map_devices() if online else {"wifi": [], "bt": []}))
+        elif self.path.startswith("/api/all-devices"):
+            with _lock:
+                online = state["online"]
+            self._send(200, json.dumps({"online": online, "now": int(time.time()),
+                                        "devices": all_devices() if online else []}))
         elif self.path.startswith("/api/wifi"):
             with _lock:
                 online = state["online"]
