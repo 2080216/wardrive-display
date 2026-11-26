@@ -102,6 +102,7 @@ def scan_local():
             "usb": os.path.realpath(os.path.join(base, "device")).find("/usb") >= 0,
             "monitor": _monitor_capable(phy) if phy else None,
             "mode": {"803": "monitor"}.get(_read(os.path.join(base, "type")), "managed"),
+            "phy": phy,
         })
     bt = "/sys/class/bluetooth"
     for n in sorted(os.listdir(bt)) if os.path.isdir(bt) else []:
@@ -114,6 +115,14 @@ def scan_local():
                       or _link_name(os.path.join(dev, "..", "driver")),
             "usb": os.path.realpath(dev).find("/usb") >= 0,
         })
+    # A card with both a normal and a monitor interface (wlan1 + the wlan1mon
+    # Kismet leaves behind) is one adapter: keep the normal one.
+    phys = {}
+    for a in found:
+        phys.setdefault(a.get("phy"), []).append(a)
+    found = [a for a in found if not (a.get("mode") == "monitor" and len(phys.get(a.get("phy"), [])) > 1)]
+    for a in found:
+        a.pop("phy", None)
     usb = "/sys/bus/usb/devices"
     sdr_i = 0
     for d in sorted(os.listdir(usb)) if os.path.isdir(usb) else []:

@@ -6,11 +6,19 @@
 <title>Wardrive Display</title>
 <style>
   :root{
-    --bg:#000000; --panel:#121823; --panel2:#0e141d; --edge:#1f2a38;
-    --ink:#e6edf3; --dim:#7d8da3;
-    --wifi:#3da5ff; --bt:#9b7bff; --miles:#2fe08a; --gps:#ffce54; --bad:#ff5c6c;
+    --bg:#000000; --panel:#1c1c1f; --panel2:#141416; --edge:#2a2a2f;
+    --ink:#ececee; --dim:#8e8e96;
+    --wifi:#14c8ff; --bt:#e0701a; --miles:#2fe08a; --wardrift:#9b7bff; --gps:#ffce54; --bad:#ff5c6c;
   }
   *{box-sizing:border-box;margin:0;padding:0}
+  /* Dark gray scrollbars everywhere (Firefox + Chrome/Edge/Safari) */
+  :root{color-scheme:dark}
+  *{scrollbar-width:thin;scrollbar-color:#3a3a40 transparent}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:#3a3a40;border-radius:999px;border:2px solid transparent;background-clip:padding-box}
+  ::-webkit-scrollbar-thumb:hover{background:#55555c;background-clip:padding-box;border:2px solid transparent}
+  ::-webkit-scrollbar-corner{background:transparent}
   html,body{height:100%}
   body{
     background:var(--bg);
@@ -34,15 +42,18 @@
     grid-auto-rows:1fr;
   }
   .tile{
-    background:linear-gradient(180deg,var(--panel),var(--panel2));
-    border:1px solid var(--edge);border-radius:18px;
+    /* dark gray glass: neutral gray, slightly see-through */
+    background:linear-gradient(180deg,rgba(42,42,46,.62),rgba(26,26,29,.62));
+    -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
+    border:1px solid rgba(255,255,255,.07);border-radius:18px;
     padding:20px 22px;display:flex;flex-direction:column;justify-content:space-between;
     position:relative;overflow:hidden;min-height:150px;
   }
   .tile::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent)}
-  .tile .label{display:flex;align-items:center;gap:10px;color:var(--dim);font-size:13px;letter-spacing:.12em;text-transform:uppercase}
+  .tile .label{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:13px;letter-spacing:.12em;text-transform:uppercase}
   .tile .ic{width:12px;height:12px;border-radius:3px;background:var(--accent);box-shadow:0 0 12px var(--accent)}
   .num{font-size:clamp(40px,11vw,76px);font-weight:800;line-height:1;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .tile.wifi .num{text-shadow:0 0 18px color-mix(in srgb,var(--wifi) 60%,transparent),0 0 42px color-mix(in srgb,var(--wifi) 30%,transparent)}
   .unit{font-size:15px;color:var(--dim);font-weight:600;margin-left:6px}
   .foot{color:var(--dim);font-size:12.5px;min-height:16px}
   .wifi{--accent:var(--wifi)} .bt{--accent:var(--bt)} .miles{--accent:var(--miles)} .gps{--accent:var(--gps)}
@@ -70,7 +81,7 @@
   table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
   th{text-align:right;color:var(--dim);font-weight:600;padding:4px 8px;border-bottom:1px solid var(--edge)}
   th:first-child,td:first-child{text-align:left}
-  td{padding:5px 8px;border-bottom:1px solid #141c27}
+  td{padding:5px 8px;border-bottom:1px solid #1f1f23}
   tbody tr:last-child td{border-bottom:none}
   @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
   /* Clickable tile + Bluetooth device list */
@@ -102,7 +113,7 @@
   .bttable{width:100%;border-collapse:collapse;font-size:13px}
   .bttable th{position:sticky;top:0;background:var(--panel);z-index:1;text-align:left;padding:8px 10px;font-size:11px;
               letter-spacing:.08em;text-transform:uppercase;color:var(--dim);border-bottom:1px solid var(--edge)}
-  .bttable td{padding:7px 10px;border-bottom:1px solid #141c27;vertical-align:middle}
+  .bttable td{padding:7px 10px;border-bottom:1px solid #1f1f23;vertical-align:middle}
   .bttable .nc{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
   .bttable tr.fresh td:first-child{box-shadow:inset 3px 0 0 var(--miles)}
   .dn{font-weight:700;color:var(--ink);overflow-wrap:anywhere}
@@ -137,7 +148,7 @@
   .lchip{padding:5px 11px;border-radius:999px;font-size:12px}
   .lchip[aria-pressed=true]{color:var(--ink);border-color:var(--lc,var(--miles));background:color-mix(in srgb,var(--lc,var(--miles)) 18%,transparent)}
   .lchip .sw{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lc,var(--miles));margin-right:6px}
-  #mapBox{flex:1;position:relative;background:#0b0d10}
+  #mapBox{flex:1;position:relative;background:#0b0b0d}
   #map{position:absolute;inset:0}
   .mapmsg{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:500;background:#000c;color:var(--ink);
           border:1px solid var(--edge);border-radius:10px;padding:8px 14px;font-size:13px;pointer-events:none;max-width:90%}
@@ -145,9 +156,9 @@
   #map.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9) saturate(.6)}
   #map .leaflet-control-attribution{background:#000a;color:var(--dim)}
   #map .leaflet-control-attribution a{color:var(--wifi)}
-  #map .leaflet-popup-content-wrapper,#map .leaflet-popup-tip{background:#0c0e12;color:var(--ink);border:1px solid var(--edge)}
+  #map .leaflet-popup-content-wrapper,#map .leaflet-popup-tip{background:#111113;color:var(--ink);border:1px solid var(--edge)}
   #map .leaflet-popup-content{margin:10px 12px;font-size:12.5px;line-height:1.4}
-  #map .leaflet-bar a{background:#0c0e12;color:var(--ink);border-color:var(--edge)}
+  #map .leaflet-bar a{background:#111113;color:var(--ink);border-color:var(--edge)}
   .pulse{width:16px;height:16px;border-radius:50%;background:var(--miles);border:3px solid #000;
          box-shadow:0 0 0 0 color-mix(in srgb,var(--miles) 70%,transparent);animation:ping 1.6s infinite}
   @keyframes ping{to{box-shadow:0 0 0 14px transparent}}
@@ -175,8 +186,10 @@
   .adapters{display:flex;gap:6px;flex-wrap:wrap;align-items:stretch}
   .adapters .alabel{color:var(--dim);font-size:11px;letter-spacing:.12em;text-transform:uppercase;
                     align-self:center;margin-right:2px}
-  .ad{--accent:var(--dim);display:flex;align-items:center;gap:6px;background:linear-gradient(180deg,var(--panel),var(--panel2));
-      border:1px solid var(--edge);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
+  .ad{--accent:var(--dim);display:flex;align-items:center;gap:6px;
+      background:linear-gradient(180deg,rgba(42,42,46,.62),rgba(26,26,29,.62));
+      -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
+      border:1px solid rgba(255,255,255,.07);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
   .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0}
   .ad .aname{font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
@@ -227,7 +240,7 @@
   .site{border:1px solid var(--edge);border-radius:12px;padding:12px 14px;background:var(--panel2);
         position:relative;overflow:hidden;min-width:0}
   .site::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent)}
-  .site.wigle{--accent:var(--wifi)} .site.wdgwars{--accent:var(--bad)} .site.wardrift{--accent:var(--bt)}
+  .site.wigle{--accent:var(--wifi)} .site.wdgwars{--accent:var(--bad)} .site.wardrift{--accent:var(--wardrift)}
   .site .sname{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
   .site .sname .sbtn{all:unset;cursor:pointer;color:var(--accent);font-weight:800;letter-spacing:.12em;
                  text-transform:uppercase;font-size:13px;display:inline-flex;align-items:center;gap:6px;
@@ -243,7 +256,7 @@
   .menu button:hover,.menu a:hover{background:var(--panel2);color:var(--ink)}
   .menu .danger{color:var(--bad)}
   /* Pop-ups: near-black versions of the panel colors (inherited by everything inside) */
-  dialog{--panel:#060709;--panel2:#0c0e12;--edge:#1a212c}
+  dialog{--panel:#08080a;--panel2:#111113;--edge:#242428}
   dialog{margin:auto;background:var(--panel);color:var(--ink);border:1px solid var(--edge);border-radius:14px;
          padding:18px 20px;width:min(380px,calc(100vw - 32px))}
   dialog::backdrop{background:#000c}
@@ -681,12 +694,12 @@ async function loadMapDevices(){
   MAP.wifi.clearLayers();
   for(const d of j.wifi || []){
     const open = d.sec === "Open";
-    L.circleMarker([d.lat, d.lon], {radius:4, weight:1, color:"#000", fillColor: open ? "#ff5c6c" : "#3da5ff", fillOpacity:.9})
+    L.circleMarker([d.lat, d.lon], {radius:4, weight:1, color:"#000", fillColor: open ? "#ff5c6c" : getComputedStyle(document.documentElement).getPropertyValue("--wifi").trim(), fillOpacity:.9})
       .bindPopup(pop(d, `<br>${esc(d.sec)}`)).addTo(MAP.wifi);
   }
   MAP.bt.clearLayers();
   for(const d of j.bt || []){
-    L.circleMarker([d.lat, d.lon], {radius:3.5, weight:1, color:"#000", fillColor:"#9b7bff", fillOpacity:.9})
+    L.circleMarker([d.lat, d.lon], {radius:3.5, weight:1, color:"#000", fillColor:getComputedStyle(document.documentElement).getPropertyValue("--bt").trim(), fillOpacity:.9})
       .bindPopup(pop(d, `<br>${esc(d.type)}`)).addTo(MAP.bt);
   }
   $("mapCounts").innerHTML = `<b>${fmt((j.wifi||[]).length)}</b> WiFi · <b>${fmt((j.bt||[]).length)}</b> BT located`;
