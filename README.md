@@ -178,6 +178,19 @@ the next launch the launcher picks adapters again from what's plugged in. With K
 off, the strip still lists the hardware but the switches are disabled. Like the
 account form, the switches only work from this computer.
 
+## Automatic cleanup of empty logs
+
+Each launch deletes useless WiGLE logs from `~/WARDRIVES` (subfolders too)
+before Kismet starts: files **under 500 KB that contain no row with a GPS
+position**: empty or header-only logs from aborted runs, or runs recorded
+without a fix (WiGLE ignores rows without a location). Logs with any located
+row are always kept, as is anything written in the last 10 minutes. Each
+deletion is printed in the launcher window. Preview without deleting:
+
+```bash
+python3 bin/clean-logs.py --dry-run          # options: --max-kb 500 --min-age 10
+```
+
 ## Viewing from another device (phone, tablet)
 
 The display listens on the whole network, so another device on the same WiFi

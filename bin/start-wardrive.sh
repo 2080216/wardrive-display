@@ -101,6 +101,9 @@ else
   # from a past `sudo kismet` can't be removed here -- run once, by hand:
   #   sudo rm /tmp/.kismet_cap_linux_wifi_interface_lock
   rm -f /tmp/.kismet_cap_linux_wifi_interface_lock 2>/dev/null || true
+  # Remove empty logs from aborted / no-GPS runs (< 500 KB with no GPS rows).
+  echo "[*] Cleaning up empty logs in $WARDIR ..."
+  python3 "$PROJECT/bin/clean-logs.py" "$WARDIR" --max-kb 500
   echo "[*] Looking for capture adapters ..."
   KISMET_ARGS=(--wardrive)
   while IFS= read -r a; do KISMET_ARGS+=(-c "$a"); done < <(detect_adapters)
