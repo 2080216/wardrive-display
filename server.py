@@ -39,6 +39,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import adapters
 import gpsd_sky
+import lora
+import netinfo
+import engage
+import watchlist
+import threats
 import rankings
 import tiles
 
@@ -81,6 +86,7 @@ TILES = tiles.TileCache(
     float(_opt("TILE_CACHE_MB", "500")),
 )
 SKY = gpsd_sky.Sky(_opt("GPSD_HOST", "localhost"), int(_opt("GPSD_PORT", "2947")))
+
 
 
 def _site_opt(section, key):
@@ -168,6 +174,142 @@ state = {
 _lock = threading.Lock()
 _server = None               # set in main(), used by /api/stop
 _last_point = None  # (lat, lon) of previous valid fix, for distance accumulation
+
+# Surveillance / pentest devices flagged in what Kismet sees (watchlist.py).
+WATCH_SECONDS = 4          # how often to re-scan device lists
+WATCH_KEEP = 600           # forget a flagged device this many seconds after it was last heard
+_watch = {"devices": {}, "updated": 0, "seq": 0}
+_watch_lock = threading.Lock()
+
+
+def watch_summary():
+    """A small, current list of flagged devices for the stats poll and the banner."""
+    now = int(time.time())
+    with _watch_lock:
+        items = [d for d in _watch["devices"].values() if now - d["last"] <= WATCH_KEEP]
+        seq = _watch["seq"]
+    items.sort(key=lambda d: (d["sev"] != "high", -d["last"]))
+    cats = {}
+    for d in items:
+        cats[d["cat"]] = cats.get(d["cat"], 0) + 1
+    return {"count": len(items), "cats": cats, "seq": seq, "items": items[:40]}
+
+
+def watch_scan_loop():
+    """Flag Flock/Axon/Pineapple/Ring/Motorola devices among Kismet's Bluetooth and WiFi."""
+    while True:
+        time.sleep(WATCH_SECONDS)
+        with _lock:
+            online, paused = state["online"], state["paused"]
+        if not online or paused:
+            continue
+        found = []
+        for fetch, phy in ((bluetooth_devices, "bt"), (wifi_networks, "wifi")):
+            try:
+                found += [(d, phy) for d in fetch() if d.get("watch")]
+            except (RuntimeError, ValueError, OSError):
+                continue
+        now = int(time.time())
+        with _watch_lock:
+            devs, newly = _watch["devices"], 0
+            seen_now = set()
+            for d, phy in found:
+                mac = d.get("mac") or ""
+                if not mac:
+                    continue
+                seen_now.add(mac)
+                prev = devs.get(mac)
+                devs[mac] = {
+                    "mac": mac, "phy": phy, "cat": d["watch"], "label": d["watch_label"],
+                    "sev": d.get("watch_sev", "watch"), "note": d.get("watch_note", ""),
+                    "name": (d.get("name") or d.get("ssid") or "").strip(), "manuf": d.get("manuf", ""),
+                    "signal": d.get("signal"), "last": now,
+                    "first": prev["first"] if prev else now,
+                }
+                if not prev:
+                    newly += 1
+            for mac in [m for m, v in devs.items() if now - v["last"] > WATCH_KEEP]:
+                del devs[mac]
+            if newly:
+                _watch["seq"] += newly
+            _watch["updated"] = now
+
+
+# Defensive WIDS: Kismet's attack alerts + a beacon-flood heuristic (threats.py).
+THREAT_SECONDS = 3
+THREAT_KEEP = 900          # forget a threat this many seconds after it was raised
+_threats = {"items": {}, "seq": 0}
+_threats_lock = threading.Lock()
+_beacon_flood = threats.BeaconFlood()
+
+
+def threats_summary():
+    now = int(time.time())
+    with _threats_lock:
+        items = [t for t in _threats["items"].values() if now - t["ts"] <= THREAT_KEEP]
+        seq = _threats["seq"]
+    items.sort(key=lambda t: (t["sev"] != "high", -t["ts"]))
+    cats = {}
+    for t in items:
+        cats[t["category"]] = cats.get(t["category"], 0) + 1
+    return {"count": len(items), "cats": cats, "seq": seq, "items": items[:40]}
+
+
+def threats_loop():
+    """Poll Kismet's alert ring buffer and watch the new-AP rate for beacon floods."""
+    while True:
+        time.sleep(THREAT_SECONDS)
+        with _lock:
+            online, paused, wifi = state["online"], state["paused"], state["wifi"]
+        if not online or paused:
+            continue
+        found = []
+        try:
+            for a in kismet_get("/alerts/all_alerts.json") or []:
+                t = threats.summarize(a) if isinstance(a, dict) else None
+                if t:
+                    found.append(t)
+        except Exception:
+            pass
+        flood = _beacon_flood.check(wifi)
+        if flood:
+            found.append(flood)
+        now = int(time.time())
+        with _threats_lock:
+            items, newly = _threats["items"], 0
+            for t in found:
+                if t["key"] not in items:
+                    newly += 1
+                items[t["key"]] = t
+            for k in [k for k, v in items.items() if now - v["ts"] > THREAT_KEEP]:
+                del items[k]
+            if newly:
+                _threats["seq"] += newly
+
+
+# LoRa / mesh nodes pulled from a Quartermaster lora_bridge (lora.py). Off unless
+# [lora] url is set in config.ini.
+LORA_URL = _site_opt("lora", "url")
+LORA_SECONDS = 5
+_lora = {"online": False, "nodes": [], "updated": 0}
+_lora_lock = threading.Lock()
+
+
+def lora_summary():
+    with _lora_lock:
+        return {"configured": bool(LORA_URL), "online": _lora["online"],
+                "count": len(_lora["nodes"]), "updated": _lora["updated"]}
+
+
+def lora_loop():
+    while True:
+        time.sleep(LORA_SECONDS)
+        if not LORA_URL:
+            continue
+        online, nodes = lora.fetch(LORA_URL)
+        with _lora_lock:
+            _lora["online"], _lora["nodes"], _lora["updated"] = online, nodes, int(time.time())
+
 
 
 def load_state():
@@ -401,6 +543,9 @@ BT_FIELDS = [
     ["kismet.device.base.first_time", "first"],
     ["kismet.device.base.last_time", "last"],
     ["kismet.device.base.packets.total", "packets"],
+    ["bluetooth.device/bluetooth.device.service_uuid_strs", "uuids"],
+    ["bluetooth.device/bluetooth.device.manuf_company_id", "cid"],
+    ["bluetooth.device/bluetooth.device.manuf_data", "mdata"],
 ]
 
 
@@ -430,6 +575,7 @@ def bluetooth_devices():
                 "last": int(r.get("last") or 0),
                 "packets": int(r.get("packets") or 0),
             })
+            watchlist.tag(out[-1], uuids=r.get("uuids"), cid=r.get("cid"), mdata=r.get("mdata"))
     out.sort(key=lambda d: -d["last"])
     return out
 
@@ -512,6 +658,7 @@ def wifi_networks():
             "last": int(r.get("last") or 0),
             "packets": int(r.get("packets") or 0),
         })
+        watchlist.tag(out[-1])
     out.sort(key=lambda d: -d["last"])
     return out
 
@@ -658,6 +805,28 @@ def _count_phys(phys):
     return wifi, ble, bt, other
 
 
+def bearing(a, b):
+    """Compass heading in degrees (0 = N) from point a to point b, each [lat, lon]."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    dlon = lon2 - lon1
+    y = math.sin(dlon) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(dlon)
+    return round((math.degrees(math.atan2(y, x)) + 360) % 360, 1)
+
+
+def heading_now():
+    """Direction of travel: gpsd's course if it reports one, else the bearing of
+    the last leg of the track. None when there's no fix or we're not moving."""
+    sky = SKY.snapshot()
+    if sky.get("course") is not None:
+        return sky["course"]
+    with _lock:
+        if not state["gps_active"] or (state["speed_mph"] or 0) < 1:
+            return None
+        pts = [p for p in track["points"][-8:] if p]
+    return bearing(pts[-2], pts[-1]) if len(pts) >= 2 else None
+
+
 def haversine_miles(a_lat, a_lon, b_lat, b_lon):
     r = 3958.7613  # earth radius, miles
     p1, p2 = math.radians(a_lat), math.radians(b_lat)
@@ -754,6 +923,45 @@ def poll_loop():
         time.sleep(POLL_SECONDS)
 
 
+# Authorized engagement (off unless [engage] enabled = true). This is the only
+# part of the dashboard that transmits; see engage.py.
+ENGAGE_ON = _site_opt("engage", "enabled").lower() in ("1", "true", "yes", "on")
+ENGAGE = engage.Engagement(
+    out_dir=os.path.join(HERE, "engagements"),
+    log_path=os.path.join(HERE, "engagements.log"),
+    sudo=_site_opt("engage", "sudo").lower() in ("1", "true", "yes", "on"),
+    dry_run=_site_opt("engage", "dry_run").lower() in ("1", "true", "yes", "on"),
+) if ENGAGE_ON else None
+
+
+def engage_adapter_check(name):
+    """Pick the monitor interface for a capture adapter, or refuse. The engagement
+    never takes the built-in card or one Kismet is actively using."""
+    if name in ("wlan0", "eth0") or not re.fullmatch(r"[A-Za-z0-9_.-]{1,15}", name or ""):
+        return False, "Choose an external WiFi adapter, not the built-in card."
+    try:
+        with _lock:
+            online = state["online"]
+        rows = adapters.collect(kismet_get, online, kismet_post).get("adapters", [])
+    except Exception:
+        rows = []
+    row = next((r for r in rows if r.get("name") == name), None)
+    if row is None:
+        return False, f"{name} isn't plugged in."
+    if row.get("kind") != "wifi":
+        return False, f"{name} isn't a WiFi adapter."
+    if row.get("active") and row.get("running"):
+        return False, f"{name} is wardriving in Kismet. Turn it off in the Adapters strip first, then use it here."
+    # Prefer an existing monitor vif (wlan1 -> wlan1mon); else switch the card itself.
+    try:
+        dev = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=5).stdout
+    except Exception:
+        dev = ""
+    ifaces = re.findall(r"Interface (\S+)", dev)
+    mon = name + "mon" if (name + "mon") in ifaces else name
+    return True, mon
+
+
 # ---------------------------------------------------------------------------
 # HTTP server
 # ---------------------------------------------------------------------------
@@ -819,6 +1027,39 @@ class Handler(BaseHTTPRequestHandler):
             body = {}
         return body if isinstance(body, dict) else {}
 
+    def _wifi_one(self):
+        """One network: /api/wifi/detail?mac=.. (everything) or /api/wifi/live?mac=.. (signal, packets)."""
+        q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+        mac = (q.get("mac") or [""])[0].upper()
+        if not netinfo.valid_mac(mac):
+            self._send(400, json.dumps({"ok": False, "error": "bad MAC address"}))
+            return
+        with _lock:
+            online = state["online"]
+        if not online:
+            self._send(200, json.dumps({"ok": False, "online": False, "error": "Kismet is offline"}))
+            return
+        try:
+            if self.path.startswith("/api/wifi/live"):
+                net = netinfo.live(mac, kismet_post)
+            else:
+                try:
+                    networks = wifi_networks()
+                except (RuntimeError, ValueError):
+                    networks = []
+                net = netinfo.detail(mac, kismet_get, kismet_post, networks)
+        except urllib.error.HTTPError as e:
+            net = None if e.code == 404 else e
+        except (RuntimeError, ValueError, OSError) as e:
+            net = e
+        if isinstance(net, Exception):
+            self._send(200, json.dumps({"ok": False, "online": True,
+                                        "error": f"Kismet error ({net.__class__.__name__})"}))
+        elif net is None:
+            self._send(200, json.dumps({"ok": False, "online": True, "error": "Kismet doesn't know that network"}))
+        else:
+            self._send(200, json.dumps({"ok": True, "online": True, "now": int(time.time()), "net": net}))
+
     def do_POST(self):
         if self.path == "/api/reset":
             global _drive_start_miles
@@ -856,6 +1097,37 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 ok, msg = adapters.set_active(str(body.get("name") or ""), bool(body.get("on")),
                                               kismet_get, kismet_post)
+            except RuntimeError as e:
+                ok, msg = False, str(e)
+            except Exception as e:
+                ok, msg = False, f"Kismet error ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path in ("/api/engage/start", "/api/engage/stop"):
+            body = self._local_json()  # transmits / changes radios: only from this laptop
+            if body is None:
+                return
+            if ENGAGE is None:
+                self._send(200, json.dumps({"ok": False, "message": "Engagement is off. Set [engage] enabled = true in config.ini."}))
+                return
+            try:
+                if self.path == "/api/engage/start":
+                    ok, msg = ENGAGE.start(body, engage_adapter_check)
+                else:
+                    ok, msg = ENGAGE.stop()
+            except Exception as e:
+                ok, msg = False, f"error ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg, "status": ENGAGE.status() if ENGAGE else {}}))
+        elif self.path in ("/api/wifi/lock", "/api/wifi/hop"):
+            body = self._local_json()  # changes Kismet's radios: only from this laptop
+            if body is None:
+                return
+            uuid = str(body.get("uuid") or "")
+            try:
+                if self.path == "/api/wifi/lock":
+                    netinfo.lock(uuid, str(body.get("channel") or ""), kismet_get, kismet_post)
+                else:
+                    netinfo.hop(uuid, kismet_get, kismet_post)
+                ok, msg = True, ""
             except RuntimeError as e:
                 ok, msg = False, str(e)
             except Exception as e:
@@ -915,6 +1187,10 @@ class Handler(BaseHTTPRequestHandler):
             body["local"] = self._is_local()  # can this viewer use Pause / Stop?
             body["lan"] = [dict(a, url=f"http://{a['ip']}:{LISTEN_PORT}") for a in lan_addresses()]
             body["sky"] = SKY.snapshot()
+            body["heading"] = heading_now()
+            body["watch"] = watch_summary()
+            body["threats"] = threats_summary()
+            body["lora"] = lora_summary()
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/track"):
             # Incremental: the page sends how many points it has (?from=N for
@@ -949,6 +1225,18 @@ class Handler(BaseHTTPRequestHandler):
                 online = state["online"]
             self._send(200, json.dumps({"online": online, "now": int(time.time()),
                                         "devices": all_devices() if online else []}))
+        elif self.path.startswith("/api/engage/status"):
+            self._send(200, json.dumps(ENGAGE.status() if ENGAGE else {"enabled": False}))
+        elif self.path.startswith("/api/watch"):
+            self._send(200, json.dumps(watch_summary()))
+        elif self.path.startswith("/api/threats"):
+            self._send(200, json.dumps(threats_summary()))
+        elif self.path.startswith("/api/lora"):
+            with _lora_lock:
+                self._send(200, json.dumps({"configured": bool(LORA_URL), "online": _lora["online"],
+                                            "now": int(time.time()), "devices": list(_lora["nodes"])}))
+        elif self.path.startswith(("/api/wifi/detail", "/api/wifi/live")):
+            self._wifi_one()
         elif self.path.startswith("/api/wifi"):
             with _lock:
                 online = state["online"]
@@ -1025,6 +1313,9 @@ def main():
     load_track()
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
+    threading.Thread(target=watch_scan_loop, daemon=True).start()
+    threading.Thread(target=threats_loop, daemon=True).start()
+    threading.Thread(target=lora_loop, daemon=True).start()
     RANKINGS.start()
     SKY.start()
     srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)

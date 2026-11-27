@@ -37,9 +37,9 @@
   .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);box-shadow:0 0 10px var(--bad)}
   .dot.ok{background:var(--miles);box-shadow:0 0 10px var(--miles)}
   .grid{
-    flex:1;display:grid;gap:14px;
+    flex:1;display:grid;gap:14px;align-content:start;
     grid-template-columns:repeat(2,1fr);
-    grid-auto-rows:1fr;
+    grid-auto-rows:auto;
   }
   .tile{
     /* dark gray glass: neutral gray, slightly see-through */
@@ -47,7 +47,7 @@
     -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);
     border:1px solid rgba(255,255,255,.07);border-radius:18px;
     padding:20px 22px;display:flex;flex-direction:column;justify-content:space-between;
-    position:relative;overflow:hidden;min-height:150px;
+    position:relative;overflow:hidden;min-height:210px;
   }
   .tile::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--accent)}
   .tile .label{display:flex;align-items:center;gap:10px;color:var(--ink);font-size:13px;letter-spacing:.12em;text-transform:uppercase}
@@ -90,6 +90,21 @@
   tbody tr:last-child td{border-bottom:none}
   @media (max-width:540px){ .grid{grid-template-columns:1fr} .tile{min-height:120px} }
   /* Clickable tile + Bluetooth device list */
+  .tile.short{min-height:105px;padding-top:12px;padding-bottom:12px}
+  .tile.miles>div:not(.mapbg){position:relative;z-index:1}
+  .tile.miles::before{z-index:3}
+  .mapbg{position:absolute;inset:0;z-index:0;background-size:cover;background-position:center;
+         opacity:0;filter:grayscale(.25) contrast(1);transition:opacity .5s,background-image .3s}
+  .mapbg.on{opacity:.28}
+  .compass{position:absolute;top:10px;right:12px;width:48px;height:48px;z-index:2;opacity:.35;transition:opacity .3s}
+  .compass.live{opacity:1}
+  .compass .ring{fill:color-mix(in srgb,var(--bg) 55%,transparent);stroke:var(--edge);stroke-width:1.5}
+  .compass .ncard{fill:var(--dim);font-size:9px;font-weight:700;text-anchor:middle;dominant-baseline:middle}
+  .compass .needle{transition:transform .4s ease-out;transform-origin:0 0}
+  .compass.live .needle path{fill:var(--miles)}
+  .compass .needle path{fill:var(--dim)}
+  .tile.short .num{font-size:clamp(30px,6vw,50px)}
+  @media (max-width:540px){ .grid{grid-template-rows:none} .tile.short{min-height:92px} }
   .tile.click{cursor:pointer;transition:border-color .15s,transform .15s}
   .tile.click:hover{border-color:var(--accent)}
   .tile.click:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
@@ -180,6 +195,13 @@
   .kbadge.wifi{background:color-mix(in srgb,var(--wifi) 16%,transparent);color:var(--wifi)}
   .kbadge.bt{background:color-mix(in srgb,var(--bt) 18%,transparent);color:var(--bt)}
   .kbadge.other{background:color-mix(in srgb,var(--gps) 16%,transparent);color:var(--gps)}
+  .kbadge.meshtastic,.kbadge.meshcore{background:color-mix(in srgb,var(--wardrift) 20%,transparent);color:var(--wardrift)}
+  dialog.btdlg.lora{--accent:var(--wardrift)}
+  #loraPill{display:none;align-items:center;gap:5px;color:var(--wardrift);font-weight:800;
+    border-color:color-mix(in srgb,var(--wardrift) 45%,var(--edge))}
+  #loraPill.show{display:inline-flex}
+  #loraPill:hover{border-color:var(--wardrift)}
+  #loraPill.off{opacity:.55}
 
   /* GPS details window */
   dialog.gpsdlg{width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;--accent:var(--gps)}
@@ -345,6 +367,142 @@
   .site .msg{color:var(--dim);font-size:12.5px;margin-top:8px}
   .site .msg.err{color:var(--bad)}
   .site.off{opacity:.7} .site.off::before{background:var(--edge)}
+  /* Network window: one WiFi network in depth */
+  .bttable tr.pick{cursor:pointer}
+  .bttable tr.pick:hover td{background:color-mix(in srgb,var(--accent) 7%,transparent)}
+  .bttable tr.pick:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+  dialog.netdlg{--accent:var(--wifi);width:min(980px,calc(100vw - 32px));height:min(780px,calc(100dvh - 32px));
+                max-height:none;padding:0;display:none;flex-direction:column;overflow:hidden}
+  dialog.netdlg[open]{display:flex}
+  .nethead{padding:14px 16px 0;border-bottom:1px solid var(--edge)}
+  .nethead .row1{display:flex;align-items:flex-start;gap:10px}
+  .nethead h2{margin:0;font-size:17px;letter-spacing:0;text-transform:none;color:var(--ink);overflow-wrap:anywhere}
+  .nethead h2.anon{color:var(--dim);font-style:italic;font-weight:500}
+  .nethead .sub{color:var(--dim);font-size:12px;margin-top:3px;display:flex;gap:6px 12px;flex-wrap:wrap;align-items:center}
+  .nethead .sub .mono{font-family:ui-monospace,Menlo,Consolas,monospace}
+  .nethead .xbtn{margin-left:auto;font-size:16px;line-height:1;padding:4px 10px}
+  .nethead .live{margin-left:auto;text-align:right;white-space:nowrap}
+  .nethead .live b{font-size:26px;font-variant-numeric:tabular-nums;color:var(--accent)}
+  .nethead .live small{display:block;color:var(--dim);font-size:11px}
+  .ntabs{display:flex;gap:2px;margin-top:12px;overflow-x:auto}
+  .ntab{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 14px;font-size:12px;
+        letter-spacing:.1em;text-transform:uppercase;color:var(--dim);white-space:nowrap}
+  .ntab[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+  .ntab .n{font-size:10.5px;color:var(--dim);margin-left:4px;letter-spacing:0}
+  .netbody{flex:1;overflow:auto;padding:14px 16px}
+  .netbody section{margin-bottom:18px}
+  .netbody h3{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:0 0 8px;font-weight:700}
+  .facts{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px}
+  .fact{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;min-width:0}
+  .fact .k{color:var(--dim);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .fact .v{font-size:14px;font-weight:600;margin-top:2px;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .fact .v small{color:var(--dim);font-weight:500;font-size:11.5px}
+  .nacts{display:flex;gap:8px;flex-wrap:wrap}
+  .nacts button,.nacts a{font-size:12.5px;padding:6px 12px}
+  .nacts a{display:inline-block;color:var(--ink);text-decoration:none;border:1px solid var(--edge);border-radius:8px;background:var(--panel2)}
+  .chart{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:8px;position:relative}
+  .chart svg{display:block;width:100%;height:220px}
+  .chart .grid line{stroke:var(--edge);stroke-width:1}
+  .chart .grid text{fill:var(--dim);font-size:10px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .chart .trace{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+  .chart .area{fill:color-mix(in srgb,var(--accent) 14%,transparent);stroke:none}
+  .chart .gone{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);font-size:13px;pointer-events:none}
+  .chart .gone[hidden]{display:none}
+  .finder{display:flex;gap:14px;align-items:center;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--edge);
+          border-radius:10px;padding:12px}
+  .finder .meter{flex:1 1 220px;height:16px;border-radius:999px;background:var(--panel);border:1px solid var(--edge);overflow:hidden}
+  .finder .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--bad),var(--gps),var(--miles));
+                   transition:width .4s}
+  .finder .big{font-size:34px;font-weight:800;font-variant-numeric:tabular-nums;min-width:120px}
+  .finder .trend{font-size:13px;color:var(--dim);min-width:90px}
+  .finder button[aria-pressed=true]{border-color:var(--accent);color:var(--ink);background:color-mix(in srgb,var(--accent) 18%,transparent)}
+  .radios{display:flex;flex-direction:column;gap:6px}
+  .radio{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--edge);
+         border-radius:10px;padding:8px 10px;font-size:13px}
+  .radio .rn{font-weight:700}
+  .radio .rs{color:var(--dim);font-size:12px}
+  .radio .ra{margin-left:auto;display:flex;gap:6px}
+  .radio .ra button{font-size:12px;padding:5px 10px}
+  .radio.locked{border-color:var(--accent)}
+  .nmsg{color:var(--dim);font-size:12px;margin-top:6px}
+  .nmsg.err{color:var(--bad)}
+  .ssidcard{background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;margin-bottom:8px;font-size:13px}
+  .ssidcard .kv{display:flex;gap:4px 16px;flex-wrap:wrap;color:var(--dim);font-size:12px;margin-top:4px}
+  .ssidcard .kv b{color:var(--ink);font-weight:600}
+  .ovl{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700}
+  .ovl.same{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+  .ovl.overlap{background:color-mix(in srgb,var(--gps) 18%,transparent);color:var(--gps)}
+  .netfoot{padding:8px 16px;border-top:1px solid var(--edge);color:var(--dim);font-size:11.5px}
+  @media (max-width:700px){ .nethead .live b{font-size:20px} .chart svg{height:170px} .finder .big{font-size:26px;min-width:90px} }
+  /* Authorized engagement */
+  #engbtn{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
+  #engbtn:hover{border-color:var(--bad)}
+  dialog.engdlg{width:min(560px,calc(100vw - 32px))}
+  .engwarn{background:color-mix(in srgb,var(--bad) 14%,transparent);border:1px solid color-mix(in srgb,var(--bad) 45%,var(--edge));
+           border-radius:10px;padding:9px 11px;color:var(--ink);font-size:12px;line-height:1.5;margin:6px 0 4px}
+  .engwarn b{color:var(--bad)}
+  .engrow{display:flex;gap:10px}.engrow>*{flex:1;min-width:0}
+  dialog.engdlg label{margin-top:10px}
+  dialog.engdlg select,dialog.engdlg textarea{width:100%;background:var(--panel2);color:var(--ink);border:1px solid var(--edge);
+           border-radius:8px;padding:8px 10px;font:inherit;font-size:14px}
+  dialog.engdlg textarea{resize:vertical;min-height:40px}
+  .engchk{display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:12.5px;color:var(--ink);letter-spacing:0}
+  .engchk input{width:auto;margin-top:2px;flex:none}
+  .engsmall{display:flex;gap:10px;align-items:center}
+  .engsmall label{margin-top:0}.engsmall input{width:70px}
+  .engacts{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+  .engacts .spacer{flex:1}
+  .engacts .go{color:var(--ink);border-color:var(--bad);background:color-mix(in srgb,var(--bad) 18%,transparent)}
+  .engacts .dry{border-color:var(--gps);color:var(--gps)}
+  .engstatus{margin-top:14px;border-top:1px solid var(--edge);padding-top:12px}
+  .engstate{font-size:13px;font-weight:700;display:flex;align-items:center;gap:8px}
+  .engstate .pip{width:9px;height:9px;border-radius:50%;background:var(--dim)}
+  .engstate.capturing .pip{background:var(--gps);animation:engpulse 1s infinite}
+  .engstate.handshake .pip{background:var(--miles)}
+  .engstate.error .pip{background:var(--bad)}
+  @keyframes engpulse{50%{opacity:.3}}
+  .enghs{margin-top:8px;background:color-mix(in srgb,var(--miles) 12%,transparent);border:1px solid color-mix(in srgb,var(--miles) 40%,var(--edge));
+         border-radius:8px;padding:8px 10px;font-size:12.5px;color:var(--ink)}
+  .enghs .path{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--dim);overflow-wrap:anywhere;display:block;margin-top:3px}
+  .englog{margin-top:8px;max-height:150px;overflow:auto;background:var(--panel2);border:1px solid var(--edge);border-radius:8px;
+          padding:8px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;color:var(--dim);white-space:pre-wrap}
+  .engdry{color:var(--gps);font-size:11.5px;margin-top:6px}
+
+  .wbadge{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10px;font-weight:800;
+    letter-spacing:.03em;vertical-align:middle;white-space:nowrap;
+    background:color-mix(in srgb,var(--gps) 20%,transparent);color:var(--gps)}
+  .wbadge.high{background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)}
+  #watchPill{display:none;align-items:center;gap:5px;color:var(--bad);font-weight:800;
+    border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
+  #watchPill.show{display:inline-flex}
+  #watchPill:hover,#watchMute:hover{border-color:var(--bad)}
+  #watchMute{color:var(--dim);padding:8px 12px}
+  #watchBanner{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:60;
+    display:flex;flex-direction:column;gap:8px;width:min(520px,calc(100vw - 24px));pointer-events:none}
+  .wtoast{pointer-events:auto;cursor:pointer;background:var(--panel);border:1px solid color-mix(in srgb,var(--bad) 50%,var(--edge));
+    border-left:4px solid var(--bad);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px #000a;
+    display:flex;gap:10px;align-items:center;animation:wtin .25s ease-out}
+  .wtoast.watch{border-color:color-mix(in srgb,var(--gps) 50%,var(--edge));border-left-color:var(--gps)}
+  .wtoast .wt-ico{font-size:18px;line-height:1}
+  .wtoast .wt-main{flex:1;min-width:0}
+  .wtoast .wt-t{font-weight:800;font-size:13px}
+  .wtoast .wt-s{color:var(--dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .wtoast .wt-x{cursor:pointer;color:var(--dim);font-size:16px;padding:2px 6px;border:0;background:none}
+  @keyframes wtin{from{opacity:0;transform:translateY(-6px)}}
+
+  #threatPill{display:none;align-items:center;gap:5px;color:var(--bad);font-weight:800;
+    border-color:color-mix(in srgb,var(--bad) 55%,var(--edge))}
+  #threatPill.show{display:inline-flex}
+  #threatPill:hover{border-color:var(--bad)}
+  dialog.threatdlg{--accent:var(--bad);width:min(760px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .tcard{display:flex;gap:11px;padding:11px 14px;border-bottom:1px solid var(--edge);align-items:flex-start}
+  .tcard.high{background:color-mix(in srgb,var(--bad) 7%,transparent)}
+  .tcard .tc-ico{font-size:20px;line-height:1.1}
+  .tcard .tc-main{flex:1;min-width:0}
+  .tcard .tc-t{font-weight:700;font-size:13.5px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .tcard .tc-s{color:var(--ink);opacity:.85;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+  .tcard .tc-meta{color:var(--dim);font-size:11px;margin-top:3px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .wtoast.threat{border-color:color-mix(in srgb,var(--bad) 60%,var(--edge));border-left-color:var(--bad)}
 </style>
 </head>
 <body>
@@ -355,9 +513,15 @@
     <div class="controls">
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
+      <button id="engbtn" class="ctl" aria-haspopup="dialog" hidden>Engagement</button>
+      <button id="watchPill" class="ctl" title="Flagged surveillance / pentest devices nearby — click to view">⚠ <span id="watchCount">0</span></button>
+      <button id="watchMute" class="ctl" title="Mute detection sounds" hidden>🔔</button>
+      <button id="threatPill" class="ctl" title="Wireless attacks detected — click to view">🛡️ <span id="threatCount">0</span></button>
+      <button id="loraPill" class="ctl" title="LoRa / mesh nodes from the Cardputer bridge">📡 <span id="loraCount">0</span> LoRa</button>
     </div>
     <div class="status"><span class="lanurl" id="lanUrl" hidden></span><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
   </header>
+  <div id="watchBanner" aria-live="polite"></div>
 
   <div class="adapters" id="adapters">
     <span class="alabel">Adapters</span>
@@ -377,13 +541,19 @@
       <div><span class="num" id="bt">0</span></div>
       <div class="foot"><span id="btFoot">BLE + classic</span><span class="more">View list ›</span></div>
     </div>
-    <div class="tile miles click" id="milesTile" role="button" tabindex="0" aria-haspopup="dialog"
+    <div class="tile miles short click" id="milesTile" role="button" tabindex="0" aria-haspopup="dialog"
          title="Show your route on a map">
+      <div class="mapbg" id="milesMap" aria-hidden="true"></div>
+      <svg class="compass" id="milesCompass" viewBox="-24 -24 48 48" aria-hidden="true">
+        <circle class="ring" r="21"></circle>
+        <text class="ncard" y="-13">N</text>
+        <g class="needle"><path d="M0,-15 L5,6 L0,2 L-5,6 Z"></path></g>
+      </svg>
       <div class="label"><span class="ic"></span>Miles Driven</div>
       <div><span class="num" id="miles">0.0</span></div>
       <div class="foot"><span><span id="speed">0</span> mph current</span><span class="more">View map ›</span></div>
     </div>
-    <div class="tile gps click" id="gpsTile" role="button" tabindex="0" aria-haspopup="dialog"
+    <div class="tile gps short click" id="gpsTile" role="button" tabindex="0" aria-haspopup="dialog"
          title="Show GPS details">
       <div class="label"><span class="ic"></span>GPS</div>
       <div class="gpsmid">
@@ -462,7 +632,72 @@
       <div class="fchips" id="devFilters" role="group" aria-label="Filter"></div>
     </div>
     <div class="btbody" id="devBody"></div>
-    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s.</div>
+    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s. Click a WiFi network for monitoring and tools.</div>
+  </dialog>
+  <dialog class="netdlg" id="netDlg" aria-labelledby="netTitle">
+    <div class="nethead">
+      <div class="row1">
+        <div style="min-width:0">
+          <h2 id="netTitle">Network</h2>
+          <div class="sub" id="netSub"></div>
+        </div>
+        <div class="live" id="netLive"></div>
+        <button class="xbtn" id="netClose" aria-label="Close">×</button>
+      </div>
+      <div class="ntabs" role="tablist" id="netTabs">
+        <button class="ntab" role="tab" data-t="overview" aria-selected="true">Overview</button>
+        <button class="ntab" role="tab" data-t="monitor" aria-selected="false">Monitor</button>
+        <button class="ntab" role="tab" data-t="clients" aria-selected="false">Clients<span class="n" id="netNClients"></span></button>
+        <button class="ntab" role="tab" data-t="channel" aria-selected="false">Channel<span class="n" id="netNChan"></span></button>
+      </div>
+    </div>
+    <div class="netbody" id="netBody" role="tabpanel"></div>
+    <div class="netfoot" id="netFoot">Listening only — nothing is sent to this network.</div>
+  </dialog>
+  <dialog class="btdlg threatdlg" id="threatDlg" aria-labelledby="threatTitle">
+    <div class="bthead"><div class="row1"><h2 id="threatTitle">WIRELESS THREATS</h2>
+      <span class="cnt" id="threatDlgCount"></span>
+      <button class="xbtn" id="threatClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="threatBody"></div>
+    <div class="btfoot">Attacks flagged by Kismet's intrusion detection, newest first. Red = active attack.</div>
+  </dialog>
+  <dialog class="engdlg" id="engDlg" aria-labelledby="engTitle">
+    <h2 id="engTitle">Authorized engagement</h2>
+    <div class="engwarn"><b>Authorized targets only.</b> This transmits deauthentication frames to force one
+      device to reconnect so its WPA handshake can be captured. Use it only on a network you own or are
+      contracted to test. Your name and authorization reference below are written to <code>engagements.log</code>
+      before anything is sent.</div>
+    <div class="engrow">
+      <div><label for="engSsid">Network (label)</label><input id="engSsid" placeholder="optional"></div>
+      <div><label for="engChan">Channel</label><input id="engChan" inputmode="numeric" placeholder="e.g. 6"></div>
+    </div>
+    <label for="engBssid">Target BSSID</label><input id="engBssid" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off">
+    <label for="engClient">Client to reconnect (device MAC)</label><input id="engClient" placeholder="AA:BB:CC:DD:EE:FF" autocomplete="off">
+    <label for="engAdapter">Capture adapter</label><select id="engAdapter"></select>
+    <label for="engOp">Operator (you)</label><input id="engOp" autocomplete="off">
+    <label for="engScope">Authorization reference</label>
+    <textarea id="engScope" placeholder="Whose network this is and what permits the test (e.g. engagement/ticket #, client + scope)."></textarea>
+    <div class="engsmall" style="margin-top:12px">
+      <label for="engRounds">Deauth bursts</label><input id="engRounds" inputmode="numeric" value="5">
+      <label for="engBurst">Frames each</label><input id="engBurst" inputmode="numeric" value="5">
+      <span class="dim" style="font-size:11px">capped at 10 × 10</span>
+    </div>
+    <label class="engchk"><input type="checkbox" id="engAuth">
+      I am authorized to test this target and take responsibility for this action.</label>
+    <div class="derr" id="engErr"></div>
+    <div class="engacts">
+      <button class="dry" id="engDry">Preview (dry run)</button>
+      <button class="go" id="engGo">Start capture</button>
+      <button id="engStop" hidden>Stop</button>
+      <span class="spacer"></span>
+      <button id="engClose">Close</button>
+    </div>
+    <div class="engstatus" id="engStatusBox" hidden>
+      <div class="engstate" id="engState"><span class="pip"></span><span id="engStateTxt">—</span></div>
+      <div class="engdry" id="engDryTag" hidden>Dry run — commands are shown but nothing is transmitted.</div>
+      <div class="enghs" id="engHs" hidden></div>
+      <div class="englog" id="engLog"></div>
+    </div>
   </dialog>
   <dialog id="acctDlg">
     <form id="acctForm" method="dialog">
@@ -549,6 +784,10 @@ async function tick(){
     $("btFoot").textContent= `${fmt(s.ble)} BLE · ${fmt(s.bt)} classic`;
     $("miles").textContent = Number(s.miles).toFixed(1);
     $("speed").textContent = s.speed_mph ?? 0;
+    updateMilesTile(s);
+    updateWatch(s.watch);
+    updateThreats(s.threats);
+    updateLora(s.lora);
     $("total").textContent = fmt((s.wifi||0)+(s.bluetooth||0)+(s.other||0));
 
     const tile = $("gpsTile"), pill = $("gpsPill");
@@ -599,9 +838,9 @@ const KINDS = {
     title: "WIFI NETWORKS", url: "/api/wifi", noun: "networks",
     search: "Search network name, BSSID or maker…",
     match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
-    filters: [["all","All"],["named","Named"],["hidden","Hidden"],["open","Open"],["wpa3","WPA3"],
+    filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["hidden","Hidden"],["open","Open"],["wpa3","WPA3"],
               ["b24","2.4 GHz"],["b5","5 GHz"],["b6","6 GHz"],["now","Nearby now"]],
-    filter: (d, f) => f === "named" ? !d.hidden : f === "hidden" ? d.hidden : f === "open" ? d.security === "Open"
+    filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !d.hidden : f === "hidden" ? d.hidden : f === "open" ? d.security === "Open"
       : f === "wpa3" ? d.security === "WPA3" : f === "b24" ? d.band === "2.4" : f === "b5" ? d.band === "5"
       : f === "b6" ? d.band === "6" : true,
     sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["clients","Clients"],["channel","Channel"],["first","First seen"]],
@@ -612,7 +851,7 @@ const KINDS = {
     head: `<th>Network</th><th class="hide-sm">Maker</th><th>Security</th><th class="nc hide-sm">Channel</th>
            <th class="nc hide-sm">Clients</th><th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
     row: (d, now) => `
-      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span><span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
       <td><span class="tbadge ${esc(d.security.toLowerCase())}" title="${esc(d.crypt || "no encryption")}">${esc(d.security)}${d.enterprise ? " Ent" : ""}</span>${d.wps ? '<span class="xtra">WPS on</span>' : ""}</td>
       <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra">${d.band} GHz</span>` : ""}</td>
@@ -623,8 +862,8 @@ const KINDS = {
     title: "BLUETOOTH DEVICES", url: "/api/bluetooth", noun: "devices",
     search: "Search name, MAC or maker…",
     match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
-    filters: [["all","All"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"]],
-    filter: (d, f) => f === "named" ? !!d.name : f === "tracker" ? btKind(d.type) === "tracker"
+    filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"]],
+    filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name : f === "tracker" ? btKind(d.type) === "tracker"
       : f === "ble" ? btKind(d.type) !== "classic" : f === "classic" ? btKind(d.type) === "classic" : true,
     sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["first","First seen"],["packets","Packets"]],
     cmp: common,
@@ -633,7 +872,7 @@ const KINDS = {
     row: (d, now) => {
       const k = btKind(d.type), label = k === "tracker" ? "Tracker" : k === "classic" ? "Classic" : "BLE";
       return `
-      <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span><span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
       <td><span class="tbadge ${k}" title="${esc(d.type)}">${label}</span></td>
       ${sigCell(d)}${timeCells(d, now)}<td class="nc hide-sm">${fmt(d.packets)}</td>`;
@@ -644,8 +883,8 @@ KINDS.all = {
   title: "ALL DEVICES", url: "/api/all-devices", noun: "devices",
   search: "Search name, MAC, maker or type…",
   match: (d, q) => [d.name, d.mac, d.manuf, d.detail].some(x => (x || "").toLowerCase().includes(q)),
-  filters: [["all","All"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"]],
-  filter: (d, f) => f === "named" ? !!d.name && !d.hidden : (f === "wifi" || f === "bt" || f === "other") ? d.kind === f : true,
+  filters: [["all","All"],["flagged","⚠ Flagged"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"]],
+  filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name && !d.hidden : (f === "wifi" || f === "bt" || f === "other") ? d.kind === f : true,
   sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["kind","Type"],["first","First seen"]],
   cmp: Object.assign({}, common, {kind:(a,b) => a.kind.localeCompare(b.kind) || b.last - a.last}),
   head: `<th>Device</th><th>Type</th><th class="hide-sm">Maker</th><th class="hide-sm">Details</th>
@@ -656,12 +895,34 @@ KINDS.all = {
     const nm = anon ? (d.kind === "wifi" ? "hidden network" : "no name") : esc(d.name);
     const tracker = d.kind === "bt" && /tracker/i.test(d.detail || "");
     return `
-    <td><span class="dn${anon ? " anon" : ""}">${nm}</span><span class="mac">${esc(d.mac)}</span></td>
+    <td><span class="dn${anon ? " anon" : ""}">${nm}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
     <td><span class="kbadge ${esc(d.kind)}">${label}</span>${tracker ? ' <span class="tbadge tracker">Tracker</span>' : ""}</td>
     <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
     <td class="hide-sm dim">${esc(d.detail || "")}</td>
     ${sigCell(d)}${timeCells(d, now)}`;
   },
+};
+KINDS.lora = {
+  title: "LORA / MESH NODES", url: "/api/lora", noun: "nodes",
+  search: "Search node name, ID, network or role…",
+  match: (d, q) => [d.name, d.mac, d.network, d.role, d.short].some(x => (x || "").toLowerCase().includes(q)),
+  filters: [["all","All"],["meshtastic","Meshtastic"],["meshcore","MeshCore"],["located","Located"],["now","Nearby now"]],
+  filter: (d, f) => f === "located" ? d.lat != null : (f === "meshtastic" || f === "meshcore") ? d.network === f : true,
+  sorts: [["last","Last heard"],["signal","Signal"],["name","Name"],["hops","Hops"],["heard","Packets"],["first","First seen"]],
+  cmp: Object.assign({}, common, {
+    hops:(a,b) => (a.hops ?? 99) - (b.hops ?? 99),
+    heard:(a,b) => b.heard - a.heard,
+  }),
+  head: `<th>Node</th><th>Network</th><th class="hide-sm">Role</th><th class="nc">Signal</th>
+         <th class="nc hide-sm">Hops</th><th class="nc hide-sm">Heard</th><th class="nc">Last heard</th>`,
+  row: (d, now) => `
+    <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : esc(d.mac)}</span><span class="mac">${esc(d.mac)}${d.short ? " · " + esc(d.short) : ""}${d.located ? ` · ${d.located}` : ""}</span></td>
+    <td><span class="kbadge ${esc(d.network)}">${d.network === "meshtastic" ? "Meshtastic" : d.network === "meshcore" ? "MeshCore" : esc(d.network || "—")}</span></td>
+    <td class="hide-sm">${d.role ? esc(d.role) : '<span class="dim">—</span>'}</td>
+    <td class="nc"><span class="sigc">${d.signal != null ? d.signal + " dBm" : '<span class="dim">—</span>'}</span>${d.snr != null ? `<span class="xtra">SNR ${d.snr}</span>` : ""}</td>
+    <td class="nc hide-sm">${d.hops != null ? d.hops : '<span class="dim">—</span>'}</td>
+    <td class="nc hide-sm">${fmt(d.heard)}</td>
+    <td class="nc">${since(d.last, now)}</td>`,
 };
 const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true};
 
@@ -679,7 +940,10 @@ function renderDev(){
   const shown = list.slice(0, 600);
   const keep = body.scrollTop;
   body.innerHTML = `<table class="bttable"><thead><tr>${K.head}</tr></thead><tbody>` +
-    shown.map(d => `<tr class="${now - d.last <= 30 ? "fresh" : ""}">${K.row(d, now)}</tr>`).join("") + `</tbody></table>` +
+    shown.map(d => {
+      const pick = DEV.kind === "wifi" || (DEV.kind === "all" && d.kind === "wifi");
+      return `<tr class="${now - d.last <= 30 ? "fresh" : ""}${pick ? " pick" : ""}"${pick ? ` tabindex="0" data-mac="${esc(d.mac)}" title="Open monitor and tools"` : ""}>${K.row(d, now)}</tr>`;
+    }).join("") + `</tbody></table>` +
     (list.length > shown.length ? `<div class="btempty">Showing the first ${shown.length} of ${fmt(list.length)} — search or filter to narrow down.</div>` : "");
   body.scrollTop = keep;  // don't jump to the top on each 5 s refresh
 }
@@ -697,6 +961,7 @@ function openDev(kind){
   DEV.kind = kind; DEV.devices = []; DEV.filter = "all";
   devDlg.classList.toggle("wifi", kind === "wifi");
   devDlg.classList.toggle("all", kind === "all");
+  devDlg.classList.toggle("lora", kind === "lora");
   $("devTitle").textContent = K.title;
   $("devCount").textContent = "";
   $("devSearch").value = ""; $("devSearch").placeholder = K.search;
@@ -729,6 +994,438 @@ $("devFilters").addEventListener("click", ev => {
   $("devFilters").querySelectorAll(".fchip").forEach(x => x.setAttribute("aria-pressed", x === b));
   renderDev();
 });
+
+// --- Network window: one WiFi network in depth (details, live monitor, clients, channel) ---
+const netDlg = $("netDlg");
+const NET = {mac:null, net:null, tab:"overview", hist:[], now:0, live:null, prevLive:null, pps:null, bps:null,
+             liveTimer:null, detailTimer:null, locked:new Set(), busy:false, msg:"", err:false,
+             finder:{on:false, ctx:null, timer:null}};
+const WINDOW_S = 120;
+const netBytes = n => n >= 1e9 ? (n/1e9).toFixed(1)+" GB" : n >= 1e6 ? (n/1e6).toFixed(1)+" MB" : n >= 1e3 ? (n/1e3).toFixed(1)+" KB" : fmt(n||0)+" B";
+const netAgo = t => t ? since(t, NET.now || Math.floor(Date.now()/1000)) : "—";
+const netFact = (k, v, sub) => `<div class="fact"><div class="k">${k}</div><div class="v">${v}${sub ? ` <small>${sub}</small>` : ""}</div></div>`;
+const NDASH = '<span class="dim">—</span>';
+
+function openNet(mac){
+  NET.mac = mac.toUpperCase(); NET.net = null; NET.tab = "overview"; NET.hist = []; NET.live = null;
+  NET.prevLive = null; NET.pps = NET.bps = null; NET.msg = ""; NET.locked = new Set();
+  $("netTitle").textContent = mac; $("netTitle").className = ""; $("netSub").textContent = ""; $("netLive").innerHTML = "";
+  $("netNClients").textContent = ""; $("netNChan").textContent = "";
+  setTab("overview");
+  $("netBody").innerHTML = `<div class="btempty">Asking Kismet about ${esc(mac)}…</div>`;
+  netDlg.showModal();
+  loadNet();
+  clearInterval(NET.liveTimer); clearInterval(NET.detailTimer);
+  NET.liveTimer = setInterval(loadLive, 1000);
+  NET.detailTimer = setInterval(loadNet, 10000);
+}
+async function loadNet(){
+  const mac = NET.mac;
+  let j;
+  try{ j = await (await fetch(`/api/wifi/detail?mac=${encodeURIComponent(mac)}`, {cache:"no-store"})).json(); }
+  catch(e){ j = {ok:false, error:"Display server unreachable"}; }
+  if(mac !== NET.mac) return;
+  if(!j.ok){
+    if(!NET.net) $("netBody").innerHTML = `<div class="btempty">${esc(j.error || "No details")}.</div>`;
+    return;
+  }
+  NET.net = j.net; NET.now = j.now;
+  for(const p of j.net.history || []) addPoint(p[0], p[1]);
+  renderHead();
+  if(NET.tab !== "monitor" || !$("netChart")) renderTab();
+  else { renderRadios(); renderChart(); }
+}
+async function loadLive(){
+  if(!NET.mac || NET.busy) return;
+  const mac = NET.mac;
+  NET.busy = true;
+  let j;
+  try{ j = await (await fetch(`/api/wifi/live?mac=${encodeURIComponent(mac)}`, {cache:"no-store"})).json(); }
+  catch(e){ j = null; }
+  NET.busy = false;
+  if(mac !== NET.mac || !j || !j.ok) return;
+  NET.now = j.now;
+  const L = j.net, P = NET.prevLive;
+  if(P && L.packets >= P.packets){
+    const dt = Math.max(1, j.now - P.now);
+    NET.pps = (L.packets - P.packets) / dt; NET.bps = (L.bytes - P.bytes) / dt;
+  }
+  NET.prevLive = Object.assign({now:j.now}, L);
+  NET.live = L;
+  if(L.signal != null && L.last) addPoint(L.last, L.signal);
+  renderHead(); renderChart(); renderFinder();
+}
+function addPoint(t, v){
+  const h = NET.hist;
+  if(h.length && t <= h[h.length-1][0]){
+    if(!h.some(p => p[0] === t)){ h.push([t, v]); h.sort((a,b) => a[0]-b[0]); }
+  } else h.push([t, v]);
+  while(h.length && h[0][0] < NET.now - 600) h.shift();
+}
+function curSignal(){
+  const L = NET.live, n = NET.net;
+  return L && L.signal != null ? L.signal : n ? n.signal.last : null;
+}
+function lastHeard(){ return Math.max(NET.live ? NET.live.last : 0, NET.net ? NET.net.last : 0); }
+
+function renderHead(){
+  const n = NET.net; if(!n) return;
+  const t = $("netTitle");
+  t.textContent = n.hidden ? "hidden network" : n.ssid; t.className = n.hidden ? "anon" : "";
+  $("netSub").innerHTML = `<span class="mono">${esc(n.mac)}</span>${n.manuf ? `<span>${esc(n.manuf)}</span>` : ""}
+    <span>ch ${esc(n.channel || "?")}${n.band ? ` · ${n.band} GHz` : ""}${n.freq_mhz ? ` · ${n.freq_mhz} MHz` : ""}</span>
+    <span>${esc(n.crypt || "Open")}</span>`;
+  const s = curSignal(), heard = lastHeard();
+  $("netLive").innerHTML = `<b>${s != null ? s : "—"}</b> <span class="dim">dBm</span><small>heard ${netAgo(heard)}</small>`;
+  $("netNClients").textContent = n.clients.length || n.client_count || "";
+  $("netNChan").textContent = n.neighbours.length || "";
+}
+function setTab(t){
+  NET.tab = t;
+  $("netTabs").querySelectorAll(".ntab").forEach(b => b.setAttribute("aria-selected", b.dataset.t === t));
+  if(NET.net) renderTab();
+}
+function renderTab(){
+  const n = NET.net, body = $("netBody"); if(!n) return;
+  const keep = body.scrollTop;
+  body.innerHTML = {overview:tabOverview, monitor:tabMonitor, clients:tabClients, channel:tabChannel}[NET.tab](n);
+  if(NET.tab === "monitor"){ renderChart(); renderFinder(); renderRadios(); }
+  body.scrollTop = keep;
+}
+
+function tabOverview(n){
+  const p = n.packets, loc = n.location.peak || n.location.avg || n.location.last;
+  const where = loc ? `${loc[0].toFixed(5)}, ${loc[1].toFixed(5)}` : NDASH;
+  const ssids = n.ssids.filter(s => s.ssid || s.cloaked).map(s => {
+    const kv = [["Security", s.crypt], ["Mode", s.ht_mode], ["Max rate", s.max_rate && s.max_rate + " Mbps"],
+      ["Beacons", s.beacons_sec != null ? s.beacons_sec + "/s" : s.beacon_rate && "every " + s.beacon_rate + " TU"],
+      ["Country", s.country && (s.country["dot11.advertisedssid.dot11d.country"] || s.country)],
+      ["Load", s.utilization != null ? s.utilization + "% busy" : null], ["Stations", s.qbss_stations],
+      ["WPS", s.wps ? [s.wps_maker, s.wps_model, s.wps_device].filter(Boolean).join(" · ") || "on" : null],
+      ["Mesh ID", s.mesh_id], ["Last seen", s.last && netAgo(s.last)]].filter(([, v]) => v != null && v !== "" && typeof v !== "object");
+    return `<div class="ssidcard"><span class="dn${s.ssid && !s.cloaked ? "" : " anon"}">${s.ssid && !s.cloaked ? esc(s.ssid) : "hidden"}</span>
+      <div class="kv">${kv.map(([k, v]) => `<span>${k} <b>${esc(v)}</b></span>`).join("")}</div></div>`;
+  }).join("");
+  const seen = n.seen_by.map(s => `<div class="radio"><span class="rn">${esc(s.name)}</span>
+      <span class="rs">${esc(s.interface)}</span><span class="rs">${fmt(s.packets)} packets</span>
+      <span class="rs">${s.signal != null ? s.signal + " dBm" : ""}</span><span class="rs" style="margin-left:auto">${netAgo(s.last)}</span></div>`).join("");
+  return `
+  <section><div class="facts">
+    ${netFact("Signal now", curSignal() != null ? curSignal() + " dBm" : NDASH, n.signal.max != null ? `best ${n.signal.max}` : "")}
+    ${netFact("Weakest / strongest", n.signal.min != null ? `${n.signal.min} / ${n.signal.max} dBm` : NDASH)}
+    ${netFact("First seen", netAgo(n.first))}
+    ${netFact("Last heard", netAgo(lastHeard()))}
+    ${netFact("Packets", fmt(p.total), p.data ? `${fmt(p.data)} data` : "")}
+    ${netFact("Encrypted packets", fmt(p.crypt))}
+    ${netFact("Data", netBytes(n.bytes))}
+    ${netFact("Clients", fmt(Math.max(n.client_count, n.clients.length)))}
+    ${netFact("Channel", esc(n.raw_channel || "—"), n.freq_mhz ? n.freq_mhz + " MHz" : "")}
+    ${netFact("Encryption", esc(n.crypt || "Open"))}
+    ${netFact("Location", where, n.location.peak ? "where signal peaked" : n.location.avg ? "average" : "")}
+  </div></section>
+  <section><h3>Tools</h3><div class="nacts">
+    <button id="netMon">Monitor signal</button>
+    ${loc ? `<button id="netMap">Show on map</button>` : ""}
+    <button id="netCopy">Copy BSSID</button>
+    <a href="https://wigle.net/search?netid=${encodeURIComponent(n.mac)}" target="_blank" rel="noopener">Look up on WiGLE ↗</a>
+  </div></section>
+  ${ssids ? `<section><h3>Names it advertises</h3>${ssids}</section>` : ""}
+  ${seen ? `<section><h3>Heard by your radios</h3><div class="radios">${seen}</div></section>` : ""}`;
+}
+
+function tabMonitor(n){
+  return `
+  <section><h3>Signal — last 2 minutes</h3>
+    <div class="chart"><svg id="netChart" viewBox="0 0 600 220" preserveAspectRatio="none" role="img" aria-label="Signal over time"></svg>
+      <div class="gone" id="netGone" hidden></div></div>
+    <div class="facts" style="margin-top:8px" id="netStats"></div>
+  </section>
+  <section><h3>Signal finder</h3>
+    <div class="finder">
+      <div class="big" id="finBig">—</div>
+      <div class="meter"><i id="finBar"></i></div>
+      <div class="trend" id="finTrend"></div>
+      <button id="finBtn" aria-pressed="${NET.finder.on}">${NET.finder.on ? "Sound on" : "Sound off"}</button>
+    </div>
+    <div class="nmsg">Walk or drive around: the bar fills and the beeps speed up as you get closer to the access point.</div>
+  </section>
+  <section><h3>Lock a radio to channel ${esc(n.raw_channel || "?")}</h3>
+    <div class="radios" id="netRadios"></div>
+    <div class="nmsg" id="netMsg"></div>
+  </section>`;
+}
+function renderChart(){
+  const svg = $("netChart"); if(!svg) return;
+  const now = NET.now || Math.floor(Date.now()/1000), t0 = now - WINDOW_S;
+  const X = t => ((t - t0) / WINDOW_S * 600).toFixed(1), Y = v => ((-20 - Math.max(-100, Math.min(-20, v))) / 80 * 220).toFixed(1);
+  let grid = '<g class="grid">';
+  for(const v of [-30, -50, -70, -90]) grid += `<line x1="0" x2="600" y1="${Y(v)}" y2="${Y(v)}"/><text x="4" y="${+Y(v) - 3}">${v}</text>`;
+  grid += "</g>";
+  const pts = NET.hist.filter(p => p[0] >= t0 - 2);
+  const segs = [];
+  for(const p of pts){
+    const s = segs[segs.length-1];
+    if(!s || p[0] - s[s.length-1][0] > 5) segs.push([p]); else s.push(p);
+  }
+  const paths = segs.map(s => {
+    const line = s.map(p => `${X(p[0])},${Y(p[1])}`).join(" ");
+    const area = s.length > 1 ? `<polygon class="area" points="${X(s[0][0])},220 ${line} ${X(s[s.length-1][0])},220"/>` : "";
+    return area + (s.length > 1 ? `<polyline class="trace" points="${line}"/>`
+                                : `<circle cx="${X(s[0][0])}" cy="${Y(s[0][1])}" r="2.5" fill="var(--accent)"/>`);
+  }).join("");
+  svg.innerHTML = grid + paths;
+  const gone = $("netGone");
+  gone.hidden = pts.length > 0;
+  gone.textContent = "Not heard in the last 2 minutes";
+  const vals = pts.map(p => p[1]);
+  const avg = vals.length ? Math.round(vals.reduce((a,b) => a+b, 0) / vals.length) : null;
+  $("netStats").innerHTML =
+    netFact("Now", curSignal() != null ? curSignal() + " dBm" : NDASH, `heard ${netAgo(lastHeard())}`) +
+    netFact("2 min low / avg / high", vals.length ? `${Math.min(...vals)} / ${avg} / ${Math.max(...vals)}` : NDASH, vals.length ? "dBm" : "") +
+    netFact("Packets / sec", NET.pps != null ? NET.pps.toFixed(1) : NDASH) +
+    netFact("Data rate", NET.bps != null ? netBytes(Math.round(NET.bps)) + "/s" : NDASH);
+}
+function trend(){
+  const now = NET.now, h = NET.hist;
+  const mean = a => a.length ? a.reduce((s, p) => s + p[1], 0) / a.length : null;
+  const recent = mean(h.filter(p => p[0] > now - 5)), before = mean(h.filter(p => p[0] <= now - 5 && p[0] > now - 15));
+  if(recent == null || before == null) return "";
+  const d = recent - before;
+  return d >= 3 ? '<span style="color:var(--miles)">▲ getting closer</span>' : d <= -3 ? '<span style="color:var(--bad)">▼ moving away</span>' : "steady";
+}
+function freshSignal(){ return lastHeard() >= (NET.now || 0) - 10 ? curSignal() : null; }
+function renderFinder(){
+  if(!$("finBig")) return;
+  const s = freshSignal();
+  $("finBig").textContent = s != null ? s + " dBm" : "—";
+  $("finBar").style.width = s != null ? Math.max(3, Math.min(100, (s + 95) / 65 * 100)) + "%" : "0";
+  $("finTrend").innerHTML = s != null ? trend() : "not heard";
+}
+function finderTick(){
+  const F = NET.finder;
+  if(!F.on) return;
+  const s = freshSignal();
+  let wait = 1000;
+  if(s != null && F.ctx){
+    const k = Math.max(0, Math.min(1, (s + 95) / 65));  // 0 far .. 1 very close
+    const o = F.ctx.createOscillator(), g = F.ctx.createGain(), t = F.ctx.currentTime;
+    o.frequency.value = 400 + k * 1000;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(g).connect(F.ctx.destination); o.start(t); o.stop(t + 0.08);
+    wait = 1100 - k * 1020;
+  }
+  F.timer = setTimeout(finderTick, wait);
+}
+function setFinder(on){
+  const F = NET.finder;
+  F.on = on; clearTimeout(F.timer);
+  if(on){
+    try{ F.ctx = F.ctx || new (window.AudioContext || window.webkitAudioContext)(); F.ctx.resume(); }catch(e){ F.ctx = null; }
+    finderTick();
+  }
+  const b = $("finBtn");
+  if(b){ b.setAttribute("aria-pressed", on); b.textContent = on ? "Sound on" : "Sound off"; }
+}
+function renderRadios(){
+  const box = $("netRadios"), n = NET.net; if(!box || !n) return;
+  const rs = n.radios || [];
+  box.innerHTML = rs.length ? rs.map(r => {
+    const state = r.on_it ? `locked to ${esc(r.channel)}` : r.hopping ? "hopping" : `locked to ${esc(r.channel || "?")}`;
+    const btn = r.on_it ? `<button data-hop="${esc(r.uuid)}">Back to hopping</button>`
+      : r.can_lock ? `<button data-lock="${esc(r.uuid)}">Lock to ch ${esc(n.channel)}</button>`
+      : `<span class="rs">can't tune to this channel</span>`;
+    const back = !r.on_it && !r.hopping ? `<button data-hop="${esc(r.uuid)}">Back to hopping</button>` : "";
+    return `<div class="radio${r.on_it ? " locked" : ""}"><span class="rn">${esc(r.name)}</span>
+      <span class="rs">${esc(r.interface)}</span><span class="rs">${state}</span><span class="ra">${back}${btn}</span></div>`;
+  }).join("") : `<div class="nmsg">No WiFi radios in Kismet.</div>`;
+  const m = $("netMsg");
+  m.className = "nmsg" + (NET.err ? " err" : "");
+  m.textContent = NET.msg || "A locked radio hears much more of this network, but stops wardriving the other channels. " +
+    "Radios you lock here go back to hopping when you close this window.";
+}
+async function radioCmd(path, uuid){
+  const n = NET.net; if(!n) return;
+  if(path === "lock"){
+    const wifi = (n.radios || []).filter(r => r.running !== false);
+    const hopping = wifi.filter(r => r.hopping && r.uuid !== uuid);
+    if(!hopping.length && !confirm("This is your only hopping WiFi radio. While it's locked, no other channels are wardriven. Lock it?")) return;
+  }
+  NET.msg = path === "lock" ? "Locking…" : "Going back to hopping…"; NET.err = false; renderRadios();
+  let j = null;
+  try{
+    j = await (await fetch(`/api/wifi/${path}`, {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({uuid, channel: n.raw_channel})})).json();
+  }catch(e){}
+  if(j && j.ok){
+    path === "lock" ? NET.locked.add(uuid) : NET.locked.delete(uuid);
+    NET.msg = ""; NET.err = false;
+  } else { NET.msg = (j && j.message) || (j && j.error) || "Couldn't reach the dashboard server."; NET.err = true; }
+  await loadNet();
+  renderRadios();
+}
+
+function tabClients(n){
+  if(!n.clients.length)
+    return `<div class="btempty">${n.client_count ? `Kismet counts ${fmt(n.client_count)} client(s) but has no details for them yet.` : "No devices seen connected to this network yet."}</div>`;
+  const now = NET.now;
+  return `<table class="bttable"><thead><tr><th>Device</th><th class="hide-sm">Maker</th><th class="hide-sm">Looking for</th>
+    <th class="nc">Signal</th><th class="nc hide-sm">Data</th><th class="nc">Last seen</th></tr></thead><tbody>` +
+    n.clients.map(c => `<tr class="${now - c.last <= 30 ? "fresh" : ""}">
+      <td><span class="dn${c.name ? "" : " anon"}">${c.name ? esc(c.name) : "no name"}</span><span class="mac">${esc(c.mac)}</span></td>
+      <td class="hide-sm">${c.manuf ? esc(c.manuf) : NDASH}</td>
+      <td class="hide-sm">${c.probe ? esc(c.probe) : NDASH}</td>
+      ${sigCell(c)}<td class="nc hide-sm">${netBytes(c.bytes)}</td><td class="nc">${since(c.last, now)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+function tabChannel(n){
+  const same = n.neighbours.filter(x => x.overlap === "same").length, over = n.neighbours.length - same;
+  const busy = same + over >= 8 ? "busy" : same + over >= 3 ? "moderate" : "quiet";
+  const head = `<section><div class="facts">
+    ${netFact("Channel", esc(n.raw_channel || "—"), n.band ? n.band + " GHz" : "")}
+    ${netFact("Same channel", fmt(same), "networks")}
+    ${n.band === "2.4" ? netFact("Overlapping", fmt(over), "within 4 channels") : ""}
+    ${netFact("Congestion", busy)}
+  </div></section>`;
+  if(!n.neighbours.length) return head + `<div class="btempty">No other networks heard on this channel.</div>`;
+  const now = NET.now;
+  return head + `<table class="bttable"><thead><tr><th>Network</th><th></th><th class="nc">Channel</th><th>Security</th>
+    <th class="nc">Signal</th><th class="nc">Last seen</th></tr></thead><tbody>` +
+    n.neighbours.map(d => `<tr class="pick" tabindex="0" data-mac="${esc(d.mac)}">
+      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="ovl ${d.overlap}">${d.overlap === "same" ? "same channel" : "overlaps"}</span></td>
+      <td class="nc">${esc(d.channel)}</td><td><span class="tbadge ${esc(d.security.toLowerCase())}">${esc(d.security)}</span></td>
+      ${sigCell(d)}<td class="nc">${since(d.last, now)}</td></tr>`).join("") + `</tbody></table>`;
+}
+
+async function showOnMap(pt, label){
+  await openMap();
+  if(!MAP.map) return;
+  setFollow(false);
+  if(MAP.focus) MAP.focus.remove();
+  MAP.focus = L.circleMarker(pt, {radius:9, weight:3, color:"#fff", fillColor:getComputedStyle(document.documentElement).getPropertyValue("--wifi").trim(), fillOpacity:.9})
+    .bindPopup(`<b>${esc(label)}</b>`).addTo(MAP.map);
+  MAP.map.setView(pt, 17);
+  MAP.focus.openPopup();
+}
+
+$("netTabs").addEventListener("click", ev => { const b = ev.target.closest(".ntab"); if(b) setTab(b.dataset.t); });
+$("netBody").addEventListener("click", async ev => {
+  const n = NET.net, t = ev.target;
+  if(t.closest("#netMon")) return setTab("monitor");
+  if(t.closest("#finBtn")) return setFinder(!NET.finder.on);
+  if(t.closest("#netCopy")){
+    try{ await navigator.clipboard.writeText(n.mac); t.textContent = "Copied"; }catch(e){ prompt("BSSID", n.mac); }
+    return;
+  }
+  if(t.closest("#netEngage")){
+    const loc = 0; return openEng({bssid:n.mac, channel:n.channel, ssid:n.hidden ? "" : n.ssid});
+  }
+  if(t.closest("#netMap")){
+    const loc = n.location.peak || n.location.avg || n.location.last;
+    return showOnMap(loc, n.hidden ? n.mac : n.ssid);
+  }
+  const lk = t.closest("[data-lock]"), hp = t.closest("[data-hop]");
+  if(lk) return radioCmd("lock", lk.dataset.lock);
+  if(hp) return radioCmd("hop", hp.dataset.hop);
+  const row = t.closest("tr.pick[data-mac]");
+  if(row) openNet(row.dataset.mac);
+});
+$("netBody").addEventListener("keydown", ev => {
+  const row = ev.target.closest && ev.target.closest("tr.pick[data-mac]");
+  if(row && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); openNet(row.dataset.mac); }
+});
+$("netClose").onclick = () => netDlg.close();
+netDlg.addEventListener("close", () => {
+  clearInterval(NET.liveTimer); clearInterval(NET.detailTimer); setFinder(false);
+  // Radios locked from this window go back to wardriving every channel.
+  for(const uuid of NET.locked)
+    fetch("/api/wifi/hop", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({uuid})}).catch(() => {});
+  NET.locked = new Set(); NET.mac = null;
+});
+netDlg.addEventListener("click", ev => {
+  if(ev.target !== netDlg) return;
+  const r = netDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) netDlg.close();
+});
+// Rows in the WiFi list (and WiFi rows in the all-devices list) open the network window.
+$("devBody").addEventListener("click", ev => {
+  const row = ev.target.closest("tr.pick[data-mac]"); if(row) openNet(row.dataset.mac);
+});
+$("devBody").addEventListener("keydown", ev => {
+  const row = ev.target.closest && ev.target.closest("tr.pick[data-mac]");
+  if(row && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); openNet(row.dataset.mac); }
+});
+
+// --- Authorized engagement (deauth to force a reconnect + capture, gated) ---
+const engDlg = $("engDlg");
+const ENG = {timer:null, running:false};
+async function engAdapters(sel){
+  let list = [];
+  try{ const j = await (await fetch("/api/adapters", {cache:"no-store"})).json();
+       list = (j.adapters || j || []).filter(a => a.kind === "wifi" && a.name !== "wlan0"); }catch(e){}
+  const cur = sel.value;
+  sel.innerHTML = list.length ? list.map(a => {
+    const busy = a.active && a.running;
+    return `<option value="${esc(a.name)}"${busy ? " data-busy=1" : ""}>${esc(a.name)}${busy ? " — in use by Kismet (turn off first)" : a.monitor === false ? " — no monitor mode" : ""}</option>`;
+  }).join("") : `<option value="">no external WiFi adapter found</option>`;
+  if(cur) sel.value = cur;
+}
+async function openEng(prefill){
+  prefill = prefill || {};
+  $("engSsid").value = prefill.ssid || ""; $("engBssid").value = prefill.bssid || "";
+  $("engChan").value = prefill.channel || ""; $("engClient").value = prefill.client || "";
+  $("engErr").textContent = ""; $("engAuth").checked = false;
+  if(!$("engOp").value) try{ $("engOp").value = localStorage.getItem("eng_op") || ""; }catch(e){}
+  await engAdapters($("engAdapter"));
+  engDlg.showModal();
+  engPoll(); clearInterval(ENG.timer); ENG.timer = setInterval(engPoll, 1500);
+}
+function engParams(dry){
+  return {bssid:$("engBssid").value.trim(), client:$("engClient").value.trim(), channel:$("engChan").value.trim(),
+          ssid:$("engSsid").value.trim(), operator:$("engOp").value.trim(), scope:$("engScope").value.trim(),
+          adapter:$("engAdapter").value, authorized:$("engAuth").checked,
+          rounds:+$("engRounds").value || 5, burst:+$("engBurst").value || 5, dry_run:!!dry};
+}
+async function engStart(dry){
+  const p = engParams(dry);
+  if(!dry && !confirm(`Transmit deauth frames to force ${p.client || "the client"} off ${p.ssid || p.bssid}?\n\nOnly do this on a network you are authorized to test. This is logged.`)) return;
+  try{ localStorage.setItem("eng_op", p.operator); }catch(e){}
+  $("engErr").textContent = "";
+  let j = null;
+  try{ j = await (await fetch("/api/engage/start", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(p)})).json(); }catch(e){}
+  if(!j || !j.ok){ $("engErr").textContent = (j && j.message) || "Couldn't reach the dashboard server."; return; }
+  engRender(j.status);
+}
+async function engPoll(){
+  let j; try{ j = await (await fetch("/api/engage/status", {cache:"no-store"})).json(); }catch(e){ return; }
+  engRender(j);
+}
+function engRender(s){
+  if(!s || s.enabled === false) return;
+  ENG.running = s.active;
+  $("engStatusBox").hidden = s.state === "idle" && !s.log?.length;
+  const st = $("engState"), labels = {idle:"Idle", preparing:"Preparing adapter…", capturing:"Capturing — sending bursts", handshake:"Handshake captured", stopped:"Finished", error:"Error"};
+  st.className = "engstate " + s.state;
+  $("engStateTxt").textContent = (labels[s.state] || s.state) + (s.state === "capturing" ? ` (${s.rounds_done}/${s.rounds}, ${s.frames_sent} frames)` : s.error ? " — " + s.error : "");
+  $("engDryTag").hidden = !s.dry_run;
+  const hs = $("engHs");
+  hs.hidden = !s.handshake;
+  if(s.handshake) hs.innerHTML = `✓ WPA handshake captured.${s.capture ? `<span class="path">${esc(s.capture)}</span>` : ""}`;
+  $("engLog").textContent = (s.log || []).join("\n");
+  $("engLog").scrollTop = 1e9;
+  $("engStop").hidden = !s.active; $("engGo").disabled = s.active; $("engDry").disabled = s.active;
+}
+$("engDry").onclick = () => engStart(true);
+$("engGo").onclick = () => engStart(false);
+$("engStop").onclick = async () => { try{ await fetch("/api/engage/stop", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); }catch(e){} engPoll(); };
+$("engClose").onclick = () => engDlg.close();
+engDlg.addEventListener("close", () => clearInterval(ENG.timer));
+// Show the Engagement button only when the operator has enabled the feature.
+fetch("/api/engage/status", {cache:"no-store"}).then(r => r.json()).then(s => {
+  if(s && s.enabled){ const b = $("engbtn"); if(b) b.hidden = false; }
+}).catch(() => {});
+$("engbtn") && ($("engbtn").onclick = () => openEng());
 
 // --- Route map (Leaflet + OpenStreetMap, images saved by the server for offline use) ---
 const mapDlg = $("mapDlg");
@@ -1204,6 +1901,169 @@ $("rankRefresh").onclick = async () => {
 tick();
 loadRankings();
 loadAdapters();
+// Miles tile: ghosted live map backdrop (from the cached map tiles) + a heading compass.
+const MILES = {lastKey:"", heading:0};
+function lonlatTile(lat, lon, z){
+  const n = 2 ** z, r = lat * Math.PI / 180;
+  return {x: Math.floor((lon + 180) / 360 * n),
+          y: Math.floor((1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n), z};
+}
+function updateMilesTile(s){
+  const bg = $("milesMap"), comp = $("milesCompass");
+  if(s.gps_active && s.lat != null && s.lon != null){
+    const z = 16, t = lonlatTile(s.lat, s.lon, z), key = `${z}/${t.x}/${t.y}`;
+    if(key !== MILES.lastKey){
+      MILES.lastKey = key;
+      const img = new Image();
+      img.onload = () => { bg.style.backgroundImage = `url("/tiles/${key}.png")`; bg.classList.add("on"); };
+      img.src = `/tiles/${key}.png`;   // onerror (offline / uncached): keep the last backdrop
+    } else bg.classList.add("on");
+  } else bg.classList.remove("on");
+  const moving = s.heading != null && (s.speed_mph || 0) >= 1;
+  if(s.heading != null) MILES.heading = s.heading;
+  comp.querySelector(".needle").style.transform = `rotate(${MILES.heading}deg)`;
+  comp.classList.toggle("live", moving);
+}
+// Watchlist: badges + notifications for flagged surveillance / pentest devices.
+const WATCH_LABEL = {flock:"Flock", axon:"Axon", pineapple:"Pineapple", ring:"Ring", motorola:"Motorola",
+  flipper:"Flipper", glasses:"Meta glasses", biscuit:"Biscuit", airtag:"AirTag", samsung_tag:"SmartTag", tile:"Tile"};
+const WATCH_ICON = {flock:"📷", axon:"🎥", pineapple:"🍍", ring:"🔔", motorola:"📻",
+  flipper:"🐬", glasses:"🕶️", biscuit:"🍪", airtag:"🏷️", samsung_tag:"🏷️", tile:"🏷️"};
+const WATCHN = {seen:new Set(), primed:false, muted:false, ctx:null};
+try{ WATCHN.muted = localStorage.getItem("watch_mute") === "1"; }catch(e){}
+function watchBadge(d){
+  return d && d.watch
+    ? `<span class="wbadge${d.watch_sev === "high" ? " high" : ""}" title="${esc(d.watch_note || "")}">${esc(d.watch_label || WATCH_LABEL[d.watch] || d.watch)}</span>`
+    : "";
+}
+function watchBeep(){
+  try{ WATCHN.ctx = WATCHN.ctx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return; }
+  const c = WATCHN.ctx; if(c.resume) c.resume();
+  [880, 1320].forEach((f, i) => {
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.14;
+    o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.3, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.13);
+  });
+}
+function openFlagged(){
+  openDev("all"); DEV.filter = "flagged";
+  const chips = $("devFilters");
+  if(chips) chips.querySelectorAll(".fchip").forEach(x => x.setAttribute("aria-pressed", x.dataset.f === "flagged"));
+  renderDev();
+}
+function showWatchToast(it){
+  const box = $("watchBanner"); if(!box) return;
+  const el = document.createElement("div");
+  el.className = "wtoast " + (it.sev === "high" ? "high" : "watch");
+  el.innerHTML = `<span class="wt-ico">${WATCH_ICON[it.cat] || "⚠"}</span>
+    <div class="wt-main"><div class="wt-t">${esc(it.label)} detected nearby</div>
+    <div class="wt-s">${esc(it.name || "(no name)")} · ${esc(it.mac)}${it.signal != null ? " · " + it.signal + " dBm" : ""}</div></div>
+    <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
+  el.onclick = () => { openFlagged(); el.remove(); };
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 15000);
+  while(box.children.length > 4) box.firstChild.remove();
+}
+function updateWatch(w){
+  w = w || {count:0, items:[]};
+  const pill = $("watchPill"), mute = $("watchMute");
+  if(pill){ pill.classList.toggle("show", w.count > 0); $("watchCount").textContent = w.count; }
+  if(mute) mute.hidden = w.count === 0;
+  for(const it of (w.items || [])){
+    if(WATCHN.seen.has(it.mac)) continue;
+    WATCHN.seen.add(it.mac);
+    if(WATCHN.primed){ showWatchToast(it); if(!WATCHN.muted && it.sev === "high") watchBeep(); }
+  }
+  WATCHN.primed = true;  // don't toast devices already flagged when the page opened
+}
+if($("watchPill")) $("watchPill").onclick = openFlagged;
+if($("watchMute")){
+  $("watchMute").textContent = WATCHN.muted ? "🔕" : "🔔";
+  $("watchMute").onclick = () => {
+    WATCHN.muted = !WATCHN.muted;
+    try{ localStorage.setItem("watch_mute", WATCHN.muted ? "1" : "0"); }catch(e){}
+    $("watchMute").textContent = WATCHN.muted ? "🔕" : "🔔";
+    $("watchMute").title = WATCHN.muted ? "Detection sounds muted — click to unmute" : "Mute detection sounds";
+  };
+}
+// Defensive notifications: Kismet WIDS alerts (deauth floods, spoofed APs, beacon spam, ...).
+const THREAT_ICON = {deauth:"📡", spoof:"🎭", beacon:"📶", exploit:"🐛", other:"⚠️"};
+const THREATN = {seen:new Set(), primed:false, items:[]};
+const threatDlg = $("threatDlg");
+function threatBeep(){
+  try{ WATCHN.ctx = WATCHN.ctx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return; }
+  const c = WATCHN.ctx; if(c.resume) c.resume();
+  [660, 520, 660].forEach((f, i) => {   // urgent descending-ish triple tone
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.13;
+    o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.12);
+  });
+}
+function showThreatToast(t){
+  const box = $("watchBanner"); if(!box) return;
+  const el = document.createElement("div");
+  el.className = "wtoast threat";
+  el.innerHTML = `<span class="wt-ico">🛡️</span>
+    <div class="wt-main"><div class="wt-t">${esc(t.label)}</div>
+    <div class="wt-s">${esc(t.text || t.header)}${t.channel ? " · ch " + esc(t.channel) : ""}${t.source ? " · " + esc(t.source) : ""}</div></div>
+    <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
+  el.onclick = () => { openThreats(); el.remove(); };
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 18000);
+  while(box.children.length > 5) box.firstChild.remove();
+}
+function renderThreats(){
+  const body = $("threatBody"); if(!body) return;
+  const items = THREATN.items, now = Math.floor(Date.now() / 1000);
+  $("threatDlgCount").textContent = items.length ? items.length + " recent" : "";
+  if(!items.length){ body.innerHTML = `<div class="btempty">No wireless attacks detected.</div>`; return; }
+  body.innerHTML = items.map(t => `
+    <div class="tcard${t.sev === "high" ? " high" : ""}">
+      <span class="tc-ico">${THREAT_ICON[t.category] || "⚠️"}</span>
+      <div class="tc-main">
+        <div class="tc-t">${esc(t.label)} <span class="wbadge${t.sev === "high" ? " high" : ""}">${esc(t.category)}</span></div>
+        ${t.text ? `<div class="tc-s">${esc(t.text)}</div>` : ""}
+        <div class="tc-meta">${t.source ? "from " + esc(t.source) + " · " : ""}${t.channel ? "ch " + esc(t.channel) + " · " : ""}${since(t.ts, now)}</div>
+      </div>
+    </div>`).join("");
+}
+function openThreats(){ if(threatDlg){ threatDlg.showModal(); renderThreats(); } }
+function updateThreats(w){
+  w = w || {count:0, items:[]};
+  THREATN.items = w.items || [];
+  const pill = $("threatPill");
+  if(pill){ pill.classList.toggle("show", w.count > 0); $("threatCount").textContent = w.count; }
+  if(threatDlg && threatDlg.open) renderThreats();
+  for(const t of THREATN.items){
+    if(THREATN.seen.has(t.key)) continue;
+    THREATN.seen.add(t.key);
+    if(THREATN.primed){ showThreatToast(t); if(!WATCHN.muted) threatBeep(); }
+  }
+  THREATN.primed = true;
+}
+if($("threatPill")) $("threatPill").onclick = openThreats;
+if($("threatClose")) $("threatClose").onclick = () => threatDlg.close();
+if(threatDlg) threatDlg.addEventListener("click", ev => {
+  if(ev.target !== threatDlg) return;
+  const r = threatDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) threatDlg.close();
+});
+function updateLora(l){
+  const pill = $("loraPill"); if(!pill) return;
+  l = l || {};
+  pill.classList.toggle("show", !!l.configured);
+  if(l.configured){
+    $("loraCount").textContent = l.count || 0;
+    pill.classList.toggle("off", !l.online);
+    pill.title = l.online ? `LoRa bridge online — ${l.count || 0} mesh nodes (click to view)`
+                          : "LoRa bridge set but not reachable";
+  }
+}
+if($("loraPill")) $("loraPill").onclick = () => openDev("lora");
 setInterval(tick, 1000);
 setInterval(loadAdapters, 3000);
 setInterval(loadRankings, 15000);

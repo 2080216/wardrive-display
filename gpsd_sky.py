@@ -91,6 +91,8 @@ class Sky:
                 "by_system": by_sys,
                 "sats": sats,
                 "mode": self.mode if fresh else 0,
+                "course": (self.tpv.get("track") if self.tpv_time
+                           and time.time() - self.tpv_time < STALE_AFTER else None),
             }
 
     def _handle(self, msg):

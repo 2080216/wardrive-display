@@ -150,6 +150,166 @@ channel and band, connected clients, signal, and first/last seen. Filter to
 Named, Hidden, Open, WPA3, 2.4 / 5 / 6 GHz or **Nearby now**; sort by last
 seen, signal, name, clients, channel or first seen.
 
+### Network window: monitoring and tools
+
+Click any network in the list (or a WiFi row under **All devices**) to open it:
+
+- **Overview** — everything Kismet knows: signal range, packets (data and
+  encrypted), data total, the names it advertises with their security,
+  802.11 mode, max rate, beacon rate, country and channel load, and which of
+  your radios heard it. **Show on map** marks where its signal peaked;
+  **Look up on WiGLE** and **Copy BSSID** are there too.
+- **Monitor** — a live signal graph (updated every second, starting with the
+  last minute Kismet remembers), 2-minute low / average / high, packets and
+  bytes per second, and a **signal finder**: a meter, a closer / further
+  trend, and optional beeps that speed up as you get nearer the access point.
+- **Lock a radio to its channel** (on Monitor) — makes a Kismet radio stop
+  hopping and stay on this network's channel, so it hears far more of its
+  traffic. That radio stops wardriving other channels meanwhile, so every
+  radio locked from the window goes back to hopping when you close it (or
+  press **Back to hopping**). Only from the laptop itself, like the other
+  controls.
+- **Clients** — devices connected to the network: maker, signal, data, and
+  the network name each one last probed for.
+- **Channel** — other networks on the same channel (and, on 2.4 GHz, those
+  within 4 channels that overlap it), with a congestion rating. Click one to
+  open it.
+
+It only listens: nothing is ever sent to the network.
+
+## Authorized engagement (deauth + handshake capture)
+
+**Off by default, and for authorized targets only.** When enabled, the
+dashboard can send a bounded burst of 802.11 deauthentication frames to force
+**one** client on **one** access point to reconnect, so its WPA handshake can
+be captured — the standard move during an authorized penetration test of a
+network *you own or are contracted to test*. Running it against networks you
+don't have permission for is illegal; this is the one part of the dashboard
+that transmits.
+
+How it's kept deliberate:
+
+- **Enabling is a choice.** Nothing appears until you add to `config.ini`:
+  ```ini
+  [engage]
+  enabled = true
+  sudo    = true     # aireplay-ng / airodump-ng / iw need root
+  dry_run = false    # true = only print the commands, never transmit
+  ```
+  The **Engagement** button then shows in the header.
+- **A pinned target.** You enter the BSSID, channel and the client MAC to
+  reconnect. There is no broadcast / "everyone" mode.
+- **A logged attestation.** Your name and a written authorization reference
+  are appended to `engagements.log` (with the target and a timestamp) *before
+  any frame is sent*. If that can't be written, nothing is sent.
+- **Bounded, not a flood.** A small, capped number of frames (≤ 10 bursts of
+  ≤ 10) nudges a reconnect, then it stops on its own. `engagements.log` and
+  the captures are git-ignored.
+- **Its own adapter.** Pick a WiFi adapter that Kismet isn't using (turn it
+  off in the Adapters strip first); the built-in card is refused. The tool
+  puts it in monitor mode on the target's channel, captures with
+  `airodump-ng`, and nudges with `aireplay-ng`.
+- **Preview first.** The **Preview (dry run)** button shows the exact commands
+  without transmitting.
+
+Captures land in `engagements/<time>-<bssid>/capture-01.cap`; a captured
+handshake is reported in the window.
+
+## Defensive threat notifications
+
+The dashboard also surfaces **wireless attacks** against the air around you,
+from Kismet's built-in intrusion detection (Kismet sees the actual 802.11
+frames; the dashboard relays and groups its alerts):
+
+- **Deauth attacks** — deauthenticate / disassociate floods (`DEAUTHFLOOD`),
+  broadcast disconnects (`BCASTDISCON`), invalid deauth/disassoc reason codes,
+  channel-switch floods and spoofs.
+- **Spoofing** — evil-twin / unauthorized beacons (`APSPOOF`), KARMA responders,
+  encryption downgrades (`CRYPTODROP`), canary SSIDs, country-code conflicts.
+- **Beacon anomalies** — beacon-rate changes, plus a dashboard-side
+  **beacon-flood** heuristic that fires when a burst of brand-new access points
+  appears in a few seconds (beacon spam from tools like a Pineapple or Flipper).
+- **Exploits / floods** — WPS brute force, malformed management frames, nonce
+  reuse/downgrade (KRACK-like), and other driver-attack alerts.
+
+A red **🛡 count** appears in the header when attacks are seen — click it for the
+**Wireless Threats** window (type, description, source MAC, channel, time;
+newest first). New attacks also pop a banner with an urgent chime (shared
+🔔/🔕 mute). Red = an active attack, amber = suspicious.
+
+Most detection needs Kismet in monitor mode (which the wardrive launcher sets
+up); the quality of the alerts is Kismet's, and a flag still means "look," not
+proof.
+
+## Flagged devices & notifications
+
+The dashboard watches what Kismet hears for **surveillance / pentest gear and
+trackers** and flags it. Red badges are cameras / pentest hardware, amber are
+trackers:
+
+| Category | Looks for |
+|---|---|
+| **Flock** | Flock Safety ALPR cameras (hardware OUIs + 128-bit service + name) |
+| **Axon** | Axon body cameras / Tasers (company 0x034D, member services, `BWCDEVICE`, name) |
+| **Pineapple** | WiFi Pineapple and similar pentest / rogue-AP devices (name) |
+| **Flipper** | Flipper Zero (company 0x0E29, service 0x3080–0x3083, name) |
+| **Meta glasses** | Ray-Ban / Meta smart glasses (Meta/Luxottica/Snap company + service) |
+| **Biscuit** | Biscuit Pro / Ultra (name, plus its 128-bit service) |
+| **AirTag** | Apple Find My tag **away from its owner or unpaired** (manufacturer data) |
+| **SmartTag** | Samsung Galaxy SmartTag (BLE service 0xFD5A) |
+| **Tile** | Tile trackers (BLE services 0xFEED / 0xFEEC / 0xFD84) |
+| **Ring** | Ring doorbells / cameras (name / vendor) |
+| **Motorola** | Motorola radios (vendor — also matches consumer Motorola phones) |
+
+For Bluetooth LE it matches the **service UUIDs, manufacturer company ID and
+manufacturer data** Kismet parses — that's how AirTags, SmartTags, Tiles,
+Flippers and Meta glasses are told apart from ordinary phones and earbuds (they
+rarely carry a name). AirTags are only flagged when **separated from their
+owner or unpaired** — the "with owner" beacon that every nearby iPhone sends is
+ignored, so you aren't buried in false hits. WiFi and classic devices fall back
+to name / vendor / OUI.
+
+Flagged devices get a coloured badge in the Bluetooth, WiFi and All lists, and
+a **⚠ Flagged** filter shows only them. When a *new* one is picked up while you
+drive, a banner slides in (with a chime for the red ones) and a **⚠ count**
+appears in the header — click it to jump to the flagged list. The 🔔/🔕 button
+mutes the chime (remembered in the browser).
+
+Detection is **best-effort**: names, MACs and adverts are all spoofable, so a
+flag means "worth a look," not proof. Signatures come from Quartermaster's
+Recon. Trackers are BLE, so they only appear when Kismet is capturing Bluetooth
+LE.
+
+## LoRa / mesh nodes (Cardputer bridge)
+
+This dashboard reads Wi-Fi and Bluetooth from Kismet, which has no idea about
+LoRa. If you also run **Quartermaster** on a Cardputer with a LoRa HAT, it can
+feed its Meshtastic / MeshCore sightings here.
+
+**On the Cardputer**, run the bridge alongside Quartermaster (it only reads the
+mesh journal Quartermaster writes every ~30 s — no changes to Quartermaster):
+
+```bash
+python3 tools/lora_bridge.py --logs ~/quartermaster --port 8750
+```
+
+**On the laptop**, point this dashboard at it in `config.ini`:
+
+```ini
+[lora]
+url = http://<cardputer-ip>:8750/lora.json
+```
+
+A violet **📡 LoRa** count then shows in the header (dim when the bridge is set
+but unreachable) — click it for the **LoRa / Mesh Nodes** window: node name /
+ID, network (Meshtastic / MeshCore), role, signal (RSSI + SNR), hop count,
+packets heard, and last-heard time. Each node's position is its own reported
+GPS if it broadcast one, otherwise where your receiver heard it strongest.
+Filter by network, located, or nearby-now.
+
+Freshness is the journal's: live data lags up to ~30 s, which is fine for mesh
+nodes that transmit occasionally.
+
 ## All devices
 
 Click **Total devices** (bottom left) for one combined list of everything

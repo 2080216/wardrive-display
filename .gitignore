@@ -6,3 +6,5 @@ drives.csv
 track.json
 track.json.tmp
 tile-cache/
+engagements.log
+engagements/
