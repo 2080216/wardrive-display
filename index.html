@@ -57,6 +57,8 @@
   .tile.wifi .num{text-shadow:0 0 18px color-mix(in srgb,var(--wifi) 60%,transparent),0 0 42px color-mix(in srgb,var(--wifi) 30%,transparent)}
   .unit{font-size:15px;color:var(--dim);font-weight:600;margin-left:6px}
   .foot{color:var(--dim);font-size:12.5px;min-height:16px}
+  .submi{color:var(--dim);font-size:12px;margin-top:6px;font-variant-numeric:tabular-nums}
+  .submi b{color:color-mix(in srgb,var(--miles) 82%,var(--ink));font-weight:700}
   .wifi{--accent:var(--wifi)} .bt{--accent:var(--bt)} .miles{--accent:var(--miles)} .gps{--accent:var(--gps)}
   .gps.nofix{--accent:var(--bad)}
   .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.06em;
@@ -254,6 +256,15 @@
   .satleg{display:flex;gap:12px;color:var(--dim);font-size:11px}
   .satleg i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
   .satnote{color:var(--dim);font-size:12.5px}
+  /* GPS tile: satellite signal bars faded as a backdrop, like the miles map */
+  .tile.gps>:not(.skybg){position:relative;z-index:1}
+  .tile.gps::before{z-index:3}
+  .skybg{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
+         display:flex;align-items:flex-end;padding:16px 14px 12px;transition:opacity .4s}
+  .skybg.on{opacity:.22}
+  .skybg .sats{height:100%;width:100%;gap:3px}
+  .skybg .sat{max-width:22px}
+  .skybg .sat .id{display:none}
 
   /* Adapters */
   .adapters{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
@@ -593,14 +604,16 @@
       </svg>
       <div class="label"><span class="ic"></span>Miles Driven</div>
       <div><span class="num" id="miles">0.0</span></div>
+      <div class="submi"><b id="milesTotal">0.0</b> mi total · all drives</div>
       <div class="foot"><span><span id="speed">0</span> mph current</span><span class="more">View map ›</span></div>
     </div>
     <div class="tile gps short click" id="gpsTile" role="button" tabindex="0" aria-haspopup="dialog"
          title="Show GPS details">
+      <div class="skybg" id="sky" aria-hidden="true"></div>
       <div class="label"><span class="ic"></span>GPS</div>
       <div class="gpsmid">
         <div class="gpsrow"><span class="pill" id="gpsPill">NO FIX</span><span class="satcount" id="satCount"></span></div>
-        <div id="sky"></div>
+        <div class="satnote" id="gpsNote" hidden></div>
       </div>
       <div class="foot"><span id="coords">—</span><span class="more">Details ›</span></div>
     </div>
@@ -852,6 +865,7 @@ async function tick(){
     $("bt").textContent    = fmt(s.bluetooth);
     $("btFoot").textContent= `${fmt(s.ble)} BLE · ${fmt(s.bt)} classic`;
     $("miles").textContent = Number(s.miles).toFixed(1);
+    $("milesTotal").textContent = Number(s.total_miles || 0).toFixed(1);
     $("speed").textContent = s.speed_mph ?? 0;
     updateMilesTile(s);
     updateWatch(s.watch);
@@ -1754,13 +1768,13 @@ gpsDlg.addEventListener("click", ev => {
 });
 
 function renderSky(k){
-  const box = $("sky"), cnt = $("satCount");
-  if(!k || !k.gpsd){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">gpsd not running — no satellite data</div>`; return; }
-  if(!k.receiver && !k.seen){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">No GPS receiver connected to gpsd</div>`; return; }
-  if(!k.seen){ cnt.innerHTML = ""; box.innerHTML = `<div class="satnote">Receiver connected · searching for satellites…</div>`; return; }
+  const box = $("sky"), cnt = $("satCount"), note = $("gpsNote");
+  const msg = m => { box.classList.remove("on"); box.innerHTML = ""; cnt.innerHTML = ""; note.textContent = m; note.hidden = false; };
+  if(!k || !k.gpsd) return msg("gpsd not running — no satellite data");
+  if(!k.receiver && !k.seen) return msg("No GPS receiver connected to gpsd");
+  if(!k.seen) return msg("Receiver connected · searching for satellites…");
+  note.hidden = true;
   cnt.innerHTML = `<span class="lk">${k.used}</span><span class="of"> locked / ${k.seen} seen</span>`;
-  const sys = Object.entries(k.by_system||{}).sort((a,b) => b[1].seen - a[1].seen)
-    .map(([n,v]) => `<span>${esc(n)} <b>${v.used}/${v.seen}</b></span>`).join("");
   const bars = (k.sats||[]).slice(0, 32).map(t => {
     const h = t.snr == null ? 0 : Math.max(4, Math.min(100, t.snr / 50 * 100));
     const tip = `${t.id} (${t.system}) · ${t.snr == null ? "no signal" : t.snr + " dB-Hz"}` +
@@ -1768,10 +1782,8 @@ function renderSky(k){
     return `<div class="sat${t.used ? " used" : ""}" title="${esc(tip)}">
       <div class="col"><div class="b" style="height:${h}%"></div></div><div class="id">${esc(t.id)}</div></div>`;
   }).join("");
-  box.innerHTML = `<div class="satsys">${sys}</div>
-    <div class="sats" role="img" aria-label="${k.used} of ${k.seen} satellites locked">${bars}</div>
-    <div class="satleg"><span><i style="background:var(--miles)"></i>locked (used in fix)</span>
-      <span><i style="background:var(--edge)"></i>seen</span><span>bar = signal (dB-Hz)</span></div>`;
+  box.innerHTML = `<div class="sats">${bars}</div>`;
+  box.classList.toggle("on", (k.sats||[]).length > 0);
 }
 
 $("reset").onclick = async () => {

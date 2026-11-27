@@ -56,8 +56,10 @@ DRIVES_LOG = os.path.join(HERE, "drives.csv")
 # Devices the user has chosen to ignore in detections (git-ignored).
 allowlist.init(os.path.join(HERE, "whitelist.json"))
 DRIVE_START = time.time()
-# The odometer (state["miles"]) persists across launches; a drive is logged
-# with only the miles added since this launch (or since Reset).
+# state["miles"] is THIS wardrive's distance: it starts at 0 each launch (a
+# new wardrive) and on Reset. state["total_miles"] is the lifetime odometer and
+# persists across every wardrive. A logged drive records the miles since launch
+# or the last Reset (state["miles"] - _drive_start_miles, the latter staying 0).
 _drive_start_miles = 0.0
 DRIVE_FIELDS = [
     "ended_at", "reason", "duration_min",
@@ -166,7 +168,8 @@ state = {
     "ble": 0,
     "bt": 0,
     "other": 0,
-    "miles": 0.0,             # accumulated this session file
+    "miles": 0.0,             # distance for THIS wardrive (resets each launch / Reset)
+    "total_miles": 0.0,       # lifetime distance across every wardrive (persists)
     "gps_fix": 0,             # 0 none, 2 = 2D, 3 = 3D
     "gps_active": False,
     "lat": None,
@@ -431,16 +434,20 @@ def load_state():
     try:
         with open(STATE_FILE) as fh:
             saved = json.load(fh)
-        state["miles"] = float(saved.get("miles", 0.0))
+        # Lifetime total persists; seed it from the old per-session "miles"
+        # key for state files written before total_miles existed.
+        state["total_miles"] = float(saved.get("total_miles", saved.get("miles", 0.0)))
     except Exception:
         pass
-    _drive_start_miles = state["miles"]
+    # Each launch is a new wardrive: this drive's odometer starts at zero.
+    state["miles"] = 0.0
+    _drive_start_miles = 0.0
 
 
 def save_state():
     try:
         with open(STATE_FILE, "w") as fh:
-            json.dump({"miles": state["miles"]}, fh)
+            json.dump({"total_miles": state["total_miles"]}, fh)
     except Exception:
         pass
 
@@ -1045,6 +1052,7 @@ def poll_loop():
                         # Ignore GPS jitter (<2 m) and glitch jumps (>0.5 mi/poll).
                         if 0.00124 < d < 0.5:
                             state["miles"] = round(state["miles"] + d, 3)
+                            state["total_miles"] = round(state["total_miles"] + d, 3)
                     _last_point = (lat, lon)
                     track_add(lat, lon)
                 else:
@@ -1207,9 +1215,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/reset":
             global _drive_start_miles
             with _lock:
-                # Keep this drive's distance so far; only the odometer restarts.
-                _drive_start_miles -= state["miles"]
+                # Start a fresh drive: zero this wardrive's odometer. The
+                # lifetime total (total_miles) is untouched.
                 state["miles"] = 0.0
+                _drive_start_miles = 0.0
             save_state()
             track_reset()  # the map's route follows the odometer
             self._send(200, json.dumps({"ok": True}))
