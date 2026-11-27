@@ -140,6 +140,37 @@ def classify(name, manuf, mac, uuids=None, cid=None, mdata=None):
     return None
 
 
+# --- Tracker follow detection ---------------------------------------------
+# Which watchlist categories are personal item-trackers (as opposed to cameras
+# or pentest gear). These are the ones that matter for "is something tailing me".
+TRACKER_CATS = frozenset(("airtag", "samsung_tag", "tile"))
+
+# A tracker seen this long while you've moved this far is flagged as following
+# you. With a GPS fix, movement is required (so a tag sitting next to you at
+# home doesn't alert); with no fix, fall back to a longer time-only threshold.
+FOLLOW_SECONDS = 300        # ~5 min seen, with movement
+FOLLOW_METERS = 120         # moved at least this far while it stayed with you
+FOLLOW_NO_GPS_SECONDS = 600  # ~10 min seen, when there's no GPS to measure motion
+
+
+def is_tracker(cat):
+    return cat in TRACKER_CATS
+
+
+def follow_status(duration_s, moved_m, had_gps):
+    """(following, reason) for a tracker seen `duration_s`, that has moved
+    `moved_m` metres from where it was first heard. `had_gps` is whether any
+    GPS fix was available while it was tracked."""
+    if had_gps:
+        if duration_s >= FOLLOW_SECONDS and moved_m is not None and moved_m >= FOLLOW_METERS:
+            mins = int(duration_s // 60)
+            return True, f"with you for {mins} min over {int(moved_m)} m"
+        return False, ""
+    if duration_s >= FOLLOW_NO_GPS_SECONDS:
+        return True, f"seen for {int(duration_s // 60)} min (no GPS to confirm movement)"
+    return False, ""
+
+
 def tag(device, uuids=None, cid=None, mdata=None):
     """Add watch_* fields to a device dict in place and return it."""
     hit = classify(device.get("name") or device.get("ssid"), device.get("manuf"), device.get("mac"),

@@ -50,7 +50,9 @@ ALERTS = {
     "FORMATSTRING": ("exploit", "Format-string in SSID/field", "watch"),
     "OVERPOWERED": ("exploit", "Abnormally strong signal", "watch"),
 }
-# Kismet alerts that are housekeeping, not threats.
+# Kismet alerts that are housekeeping, not threats. SOURCE* are SYSTEM-class
+# datasource events (SOURCEERROR, SOURCEOPEN, SOURCEPAUSE, ...) -- a capture
+# adapter erroring or recovering, not a wireless attack, so don't notify on them.
 SKIP = {"KISMET", "DEVICEFOUND", "DEVICELOST"}
 
 # Beacon-flood heuristic: this many brand-new APs within the window => flood.
@@ -61,7 +63,8 @@ FLOOD_COOLDOWN = 30
 
 def classify(header):
     """(category, label, severity) for a Kismet alert header; None to ignore."""
-    if header in SKIP:
+    header = header or ""
+    if header in SKIP or header.startswith("SOURCE"):
         return None
     return ALERTS.get(header, ("other", header.title(), "watch"))
 

@@ -9,6 +9,7 @@
     --bg:#000000; --panel:#1c1c1f; --panel2:#141416; --edge:#2a2a2f;
     --ink:#ececee; --dim:#8e8e96;
     --wifi:#14c8ff; --bt:#e0701a; --miles:#2fe08a; --wardrift:#9b7bff; --gps:#ffce54; --bad:#ff5c6c;
+    --drone:#ff9f1c; --track:#35d0c0;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   /* Dark gray scrollbars everywhere (Firefox + Chrome/Edge/Safari) */
@@ -168,6 +169,7 @@
   .lchip{padding:5px 11px;border-radius:999px;font-size:12px}
   .lchip[aria-pressed=true]{color:var(--ink);border-color:var(--lc,var(--miles));background:color-mix(in srgb,var(--lc,var(--miles)) 18%,transparent)}
   .lchip .sw{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--lc,var(--miles));margin-right:6px}
+  .lchip .sw.heatsw{background:linear-gradient(90deg,#2b4cff,#19d3e6,#49e07a,#ffd23f,#ff4d4d)}
   #mapBox{flex:1;position:relative;background:#0b0b0d}
   #map{position:absolute;inset:0}
   .mapmsg{position:absolute;left:50%;top:14px;transform:translateX(-50%);z-index:500;background:#000c;color:var(--ink);
@@ -477,18 +479,18 @@
   #watchPill.show{display:inline-flex}
   #watchPill:hover,#watchMute:hover{border-color:var(--bad)}
   #watchMute{color:var(--dim);padding:8px 12px}
-  #watchBanner{position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:60;
-    display:flex;flex-direction:column;gap:8px;width:min(520px,calc(100vw - 24px));pointer-events:none}
+  #watchBanner{position:fixed;top:64px;right:16px;left:auto;transform:none;z-index:60;
+    display:flex;flex-direction:column;align-items:flex-end;gap:8px;width:min(380px,calc(100vw - 24px));pointer-events:none}
   .wtoast{pointer-events:auto;cursor:pointer;background:var(--panel);border:1px solid color-mix(in srgb,var(--bad) 50%,var(--edge));
     border-left:4px solid var(--bad);border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px #000a;
-    display:flex;gap:10px;align-items:center;animation:wtin .25s ease-out}
+    display:flex;gap:10px;align-items:center;width:100%;animation:wtin .28s cubic-bezier(.22,1,.36,1)}
   .wtoast.watch{border-color:color-mix(in srgb,var(--gps) 50%,var(--edge));border-left-color:var(--gps)}
   .wtoast .wt-ico{font-size:18px;line-height:1}
   .wtoast .wt-main{flex:1;min-width:0}
   .wtoast .wt-t{font-weight:800;font-size:13px}
   .wtoast .wt-s{color:var(--dim);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .wtoast .wt-x{cursor:pointer;color:var(--dim);font-size:16px;padding:2px 6px;border:0;background:none}
-  @keyframes wtin{from{opacity:0;transform:translateY(-6px)}}
+  @keyframes wtin{from{opacity:0;transform:translateX(110%)}}
 
   #threatPill{display:none;align-items:center;gap:5px;color:var(--bad);font-weight:800;
     border-color:color-mix(in srgb,var(--bad) 55%,var(--edge))}
@@ -503,6 +505,44 @@
   .tcard .tc-s{color:var(--ink);opacity:.85;font-size:12px;margin-top:2px;overflow-wrap:anywhere}
   .tcard .tc-meta{color:var(--dim);font-size:11px;margin-top:3px;font-family:ui-monospace,Menlo,Consolas,monospace}
   .wtoast.threat{border-color:color-mix(in srgb,var(--bad) 60%,var(--edge));border-left-color:var(--bad)}
+
+  /* Drone + tracker pills and toasts */
+  #dronePill{display:none;align-items:center;gap:5px;color:var(--drone);font-weight:800;
+    border-color:color-mix(in srgb,var(--drone) 50%,var(--edge))}
+  #dronePill.show{display:inline-flex}
+  #dronePill:hover{border-color:var(--drone)}
+  #trackerPill{display:none;align-items:center;gap:5px;color:var(--track);font-weight:800;
+    border-color:color-mix(in srgb,var(--track) 50%,var(--edge))}
+  #trackerPill.show{display:inline-flex}
+  #trackerPill:hover{border-color:var(--track)}
+  #trackerPill.alert{color:var(--bad);border-color:var(--bad);animation:tpulse 1.1s ease-in-out infinite}
+  @keyframes tpulse{50%{box-shadow:0 0 0 3px color-mix(in srgb,var(--bad) 30%,transparent)}}
+  dialog.dronedlg{--accent:var(--drone);width:min(760px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  dialog.trackerdlg{--accent:var(--track);width:min(760px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .tcard.foll{background:color-mix(in srgb,var(--bad) 9%,transparent)}
+  .tcard .follbadge{background:var(--bad);color:#fff;border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:800}
+  .tcard .okbadge{background:color-mix(in srgb,var(--track) 22%,transparent);color:var(--track);border-radius:6px;padding:1px 7px;font-size:10.5px;font-weight:700}
+  .tcard a{color:var(--accent,var(--wifi))}
+  .wtoast.drone{border-color:color-mix(in srgb,var(--drone) 55%,var(--edge));border-left-color:var(--drone)}
+  .wtoast.foll{border-color:color-mix(in srgb,var(--bad) 60%,var(--edge));border-left-color:var(--bad)}
+  .wtoast .wt-ign{cursor:pointer;color:var(--dim);font-size:11px;border:1px solid var(--edge);background:none;border-radius:6px;padding:3px 8px;white-space:nowrap}
+  .wtoast .wt-ign:hover{color:var(--ink);border-color:var(--ink)}
+
+  /* Ignored-devices (whitelist) manager + per-row ignore buttons */
+  .ignbtn{cursor:pointer;color:var(--dim);border:1px solid var(--edge);background:none;border-radius:7px;padding:3px 9px;font-size:11px;white-space:nowrap}
+  .ignbtn:hover{color:var(--ink);border-color:var(--ink)}
+  .tcard .tc-act{margin-left:auto;align-self:center}
+  .mgrlink{cursor:pointer;color:var(--accent,var(--wifi));background:none;border:0;font:inherit;padding:0;text-decoration:underline}
+  dialog.wldlg{--accent:var(--miles);width:min(560px,calc(100vw - 32px));height:min(560px,calc(100dvh - 32px))}
+  .wladd{display:flex;gap:8px;padding:11px 16px;border-bottom:1px solid var(--edge);flex-wrap:wrap}
+  .wladd input{flex:1;min-width:120px;background:var(--panel2);border:1px solid var(--edge);color:var(--ink);border-radius:8px;padding:7px 10px;font-size:12.5px;font-family:ui-monospace,Menlo,Consolas,monospace}
+  .wladd input:focus{outline:none;border-color:var(--miles)}
+  .wlrow{display:flex;gap:11px;padding:10px 16px;border-bottom:1px solid var(--edge);align-items:center}
+  .wlrow .wl-main{flex:1;min-width:0}
+  .wlrow .wl-t{font-weight:700;font-size:13px}
+  .wlrow .wl-s{color:var(--dim);font-size:11.5px;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+  .wlrow .wl-x{cursor:pointer;color:var(--dim);border:1px solid var(--edge);background:none;border-radius:7px;padding:4px 10px;font-size:11.5px}
+  .wlrow .wl-x:hover{border-color:var(--bad);color:var(--bad)}
 </style>
 </head>
 <body>
@@ -516,6 +556,8 @@
       <button id="engbtn" class="ctl" aria-haspopup="dialog" hidden>Engagement</button>
       <button id="watchPill" class="ctl" title="Flagged surveillance / pentest devices nearby — click to view">⚠ <span id="watchCount">0</span></button>
       <button id="watchMute" class="ctl" title="Mute detection sounds" hidden>🔔</button>
+      <button id="trackerPill" class="ctl" title="Item trackers nearby (AirTag / Tile / SmartTag) — click to view">📍 <span id="trackerCount">0</span></button>
+      <button id="dronePill" class="ctl" title="Drones / Remote ID broadcasts nearby — click to view">🛸 <span id="droneCount">0</span></button>
       <button id="threatPill" class="ctl" title="Wireless attacks detected — click to view">🛡️ <span id="threatCount">0</span></button>
       <button id="loraPill" class="ctl" title="LoRa / mesh nodes from the Cardputer bridge">📡 <span id="loraCount">0</span> LoRa</button>
     </div>
@@ -599,6 +641,7 @@
         <button class="lchip" id="lyFollow" aria-pressed="true">Follow me</button>
         <button class="lchip" id="lyWifi" aria-pressed="true" style="--lc:var(--wifi)"><span class="sw"></span>WiFi</button>
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
+        <button class="lchip" id="lyHeat" aria-pressed="false" style="--lc:#ff4d4d" title="Heatmap of where signals were strongest (blue = weak, red = strong)"><span class="sw heatsw"></span>Signal heat</button>
         <button class="lchip" id="lyFit">Fit route</button>
         <button class="lchip" id="mapClear" title="Delete the saved offline map images">Clear saved map</button>
         <button class="xbtn" id="mapClose" aria-label="Close map">×</button>
@@ -632,7 +675,7 @@
       <div class="fchips" id="devFilters" role="group" aria-label="Filter"></div>
     </div>
     <div class="btbody" id="devBody"></div>
-    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s. Click a WiFi network for monitoring and tools.</div>
+    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s. Click a WiFi network for monitoring and tools. <button class="mgrlink" id="devManage">Manage ignored</button></div>
   </dialog>
   <dialog class="netdlg" id="netDlg" aria-labelledby="netTitle">
     <div class="nethead">
@@ -660,6 +703,32 @@
       <button class="xbtn" id="threatClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="threatBody"></div>
     <div class="btfoot">Attacks flagged by Kismet's intrusion detection, newest first. Red = active attack.</div>
+  </dialog>
+  <dialog class="btdlg dronedlg" id="droneDlg" aria-labelledby="droneTitle">
+    <div class="bthead"><div class="row1"><h2 id="droneTitle">DRONES / UAVs</h2>
+      <span class="cnt" id="droneDlgCount"></span>
+      <button class="xbtn" id="droneClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="droneBody"></div>
+    <div class="btfoot">Drones Kismet decoded from DJI DroneID or FAA/ASTM Remote ID, plus drone-maker signatures. Remote ID is a legal broadcast — a hit means a drone announced itself nearby. <button class="mgrlink" id="drnManage">Manage ignored</button></div>
+  </dialog>
+  <dialog class="btdlg trackerdlg" id="trackerDlg" aria-labelledby="trackerTitle">
+    <div class="bthead"><div class="row1"><h2 id="trackerTitle">ITEM TRACKERS</h2>
+      <span class="cnt" id="trackerDlgCount"></span>
+      <button class="xbtn" id="trackerClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="trackerBody"></div>
+    <div class="btfoot">AirTags, Tiles and SmartTags nearby. Red = following you (seen for a while as you moved). <button class="mgrlink" id="trkManage">Manage ignored</button></div>
+  </dialog>
+  <dialog class="btdlg wldlg" id="wlDlg" aria-labelledby="wlTitle">
+    <div class="bthead"><div class="row1"><h2 id="wlTitle">IGNORED DEVICES</h2>
+      <span class="cnt" id="wlCount"></span>
+      <button class="xbtn" id="wlClose" aria-label="Close">×</button></div></div>
+    <div class="wladd">
+      <input id="wlMac" placeholder="MAC address — AA:BB:CC:DD:EE:FF" spellcheck="false" autocomplete="off" aria-label="MAC address to ignore">
+      <input id="wlName" placeholder="label (optional)" spellcheck="false" autocomplete="off" aria-label="label">
+      <button class="lchip" id="wlAdd" aria-pressed="false">Ignore</button>
+    </div>
+    <div class="btbody" id="wlBody"></div>
+    <div class="btfoot">Ignored devices are skipped by the surveillance, tracker and drone detections — no flag, no notification, not counted. Add your own AirTag, phone or home Wi-Fi.</div>
   </dialog>
   <dialog class="engdlg" id="engDlg" aria-labelledby="engTitle">
     <h2 id="engTitle">Authorized engagement</h2>
@@ -786,6 +855,8 @@ async function tick(){
     $("speed").textContent = s.speed_mph ?? 0;
     updateMilesTile(s);
     updateWatch(s.watch);
+    updateTrackers(s.trackers);
+    updateDrones(s.drones);
     updateThreats(s.threats);
     updateLora(s.lora);
     $("total").textContent = fmt((s.wifi||0)+(s.bluetooth||0)+(s.other||0));
@@ -1429,20 +1500,25 @@ $("engbtn") && ($("engbtn").onclick = () => openEng());
 
 // --- Route map (Leaflet + OpenStreetMap, images saved by the server for offline use) ---
 const mapDlg = $("mapDlg");
-const MAP = {map:null, route:null, me:null, wifi:null, bt:null, id:-1, n:0, pts:[], follow:true,
+const MAP = {map:null, route:null, me:null, wifi:null, bt:null, heat:null, heatOn:false,
+             id:-1, n:0, pts:[], follow:true,
              timer:null, devTimer:null, fitted:false, pos:null};
-function loadLeaflet(){
-  if(window.L) return Promise.resolve();
+function loadScript(src){
   return new Promise((ok, fail) => {
-    const css = document.createElement("link");
-    css.rel = "stylesheet";
-    css.href = "/vendor/leaflet/leaflet.css";
-    document.head.appendChild(css);
     const js = document.createElement("script");
-    js.src = "/vendor/leaflet/leaflet.js";
+    js.src = src;
     js.onload = ok; js.onerror = () => fail(new Error("map library missing from vendor/leaflet"));
     document.head.appendChild(js);
   });
+}
+function loadLeaflet(){
+  if(window.L && window.L.heatLayer) return Promise.resolve();
+  const css = document.createElement("link");
+  css.rel = "stylesheet";
+  css.href = "/vendor/leaflet/leaflet.css";
+  document.head.appendChild(css);
+  return (window.L ? Promise.resolve() : loadScript("/vendor/leaflet/leaflet.js"))
+    .then(() => loadScript("/vendor/leaflet/leaflet-heat.js"));
 }
 function mapMsg(t){ $("mapMsg").textContent = t || ""; $("mapMsg").hidden = !t; }
 function segments(pts){
@@ -1461,6 +1537,9 @@ function initMap(){
   MAP.route = L.layerGroup().addTo(MAP.map);
   MAP.wifi = L.layerGroup().addTo(MAP.map);
   MAP.bt = L.layerGroup();
+  // Signal heatmap: weak (blue) -> strong (red). Points fed from located devices.
+  MAP.heat = L.heatLayer([], {radius:24, blur:18, maxZoom:17, minOpacity:.25,
+    gradient:{0.0:"#2b4cff", 0.35:"#19d3e6", 0.55:"#49e07a", 0.75:"#ffd23f", 1.0:"#ff4d4d"}});
   // dragging the map stops "Follow me" so it doesn't snap back
   MAP.map.on("dragstart", () => setFollow(false));
 }
@@ -1515,6 +1594,22 @@ async function loadMapDevices(){
       .bindPopup(pop(d, `<br>${esc(d.type)}`)).addTo(MAP.bt);
   }
   $("mapCounts").innerHTML = `<b>${fmt((j.wifi||[]).length)}</b> WiFi · <b>${fmt((j.bt||[]).length)}</b> BT located`;
+  MAP.lastDevices = j;
+  buildHeat(j);
+}
+// -95 dBm (faint) -> 0, -30 dBm (right on top) -> 1; unmeasured gets a low baseline.
+function sigWeight(sig){
+  if(sig == null) return 0.18;
+  return Math.max(0.08, Math.min(1, (sig + 95) / 65));
+}
+function buildHeat(j){
+  if(!MAP.heat) return;
+  const pts = [];
+  for(const d of (j.wifi || []).concat(j.bt || [])){
+    if(d.lat == null || d.lon == null) continue;
+    pts.push([d.lat, d.lon, sigWeight(d.sig)]);
+  }
+  MAP.heat.setLatLngs(pts);
 }
 function setFollow(on){
   MAP.follow = on;
@@ -1567,6 +1662,15 @@ for(const [btn, key] of [["lyWifi","wifi"],["lyBt","bt"]]){
     $(btn).setAttribute("aria-pressed", on);
   };
 }
+$("lyHeat").onclick = () => {
+  if(!MAP.map || !MAP.heat) return;
+  MAP.heatOn = !MAP.map.hasLayer(MAP.heat);
+  if(MAP.heatOn){
+    if(MAP.lastDevices) buildHeat(MAP.lastDevices);
+    MAP.heat.addTo(MAP.map);
+  } else MAP.heat.remove();
+  $("lyHeat").setAttribute("aria-pressed", MAP.heatOn);
+};
 
 // --- GPS details window ----------------------------------------------------------
 const gpsDlg = $("gpsDlg");
@@ -1959,7 +2063,9 @@ function showWatchToast(it){
   el.innerHTML = `<span class="wt-ico">${WATCH_ICON[it.cat] || "⚠"}</span>
     <div class="wt-main"><div class="wt-t">${esc(it.label)} detected nearby</div>
     <div class="wt-s">${esc(it.name || "(no name)")} · ${esc(it.mac)}${it.signal != null ? " · " + it.signal + " dBm" : ""}</div></div>
+    <button class="wt-ign" aria-label="Ignore this device">Ignore</button>
     <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-ign").onclick = e => { e.stopPropagation(); ignoreDevice(it.mac, it.name || it.label, it.cat); el.remove(); };
   el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
   el.onclick = () => { openFlagged(); el.remove(); };
   box.appendChild(el);
@@ -2052,6 +2158,221 @@ if(threatDlg) threatDlg.addEventListener("click", ev => {
   const r = threatDlg.getBoundingClientRect();
   if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) threatDlg.close();
 });
+// --- Drones / UAVs ---------------------------------------------------------
+function osmLink(loc, label){
+  return loc ? `<a href="https://www.openstreetmap.org/?mlat=${loc[0]}&mlon=${loc[1]}#map=16/${loc[0]}/${loc[1]}" target="_blank" rel="noopener">${label} ↗</a>` : "";
+}
+const DRONE_ICON = {remoteid:"🛰️", dji:"🛸", uav:"🛸", oui:"🚁"};
+const DRONE_TAG = {remoteid:"Remote ID", dji:"DJI DroneID", uav:"UAV", oui:"name match"};
+const DRONEN = {seen:new Set(), primed:false, items:[]};
+const droneDlg = $("droneDlg");
+function droneBeep(){
+  try{ WATCHN.ctx = WATCHN.ctx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return; }
+  const c = WATCHN.ctx; if(c.resume) c.resume();
+  [523, 784].forEach((f, i) => {   // rising "whoop"
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.12;
+    o.type = "triangle"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.28, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.15);
+  });
+}
+function showDroneToast(d){
+  const box = $("watchBanner"); if(!box) return;
+  const el = document.createElement("div");
+  el.className = "wtoast drone";
+  const title = esc((d.maker || "Drone") + (d.model ? " " + d.model : ""));
+  el.innerHTML = `<span class="wt-ico">${DRONE_ICON[d.source] || "🛸"}</span>
+    <div class="wt-main"><div class="wt-t">Drone nearby — ${title}</div>
+    <div class="wt-s">${esc(DRONE_TAG[d.source] || "UAV")}${d.serial ? " · S/N " + esc(d.serial) : ""}${d.signal != null ? " · " + d.signal + " dBm" : ""}</div></div>
+    <button class="wt-ign" aria-label="Ignore this device">Ignore</button>
+    <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-ign").onclick = e => { e.stopPropagation(); ignoreDevice(d.mac, (d.maker || "Drone") + (d.model ? " " + d.model : ""), "drone"); el.remove(); };
+  el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
+  el.onclick = () => { openDrones(); el.remove(); };
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 18000);
+  while(box.children.length > 5) box.firstChild.remove();
+}
+function renderDrones(){
+  const body = $("droneBody"); if(!body) return;
+  const items = DRONEN.items;
+  $("droneDlgCount").textContent = items.length ? items.length + " nearby" : "";
+  if(!items.length){ body.innerHTML = `<div class="btempty">No drones detected.</div>`; return; }
+  body.innerHTML = items.map(d => {
+    const title = esc((d.maker || "Drone") + (d.model ? " " + d.model : "")) || "Drone";
+    const where = osmLink(d.drone_loc || d.heard_loc, d.drone_loc ? "Drone location" : "Where heard");
+    const links = [where, osmLink(d.op_loc, "Operator"), osmLink(d.home_loc, "Takeoff/home")].filter(Boolean);
+    const bits = [];
+    if(d.serial) bits.push("S/N " + esc(d.serial));
+    if(d.operator_id) bits.push("Operator " + esc(d.operator_id));
+    if(d.altitude != null) bits.push(Math.round(d.altitude) + " m alt");
+    if(d.height != null) bits.push(Math.round(d.height) + " m AGL");
+    if(d.speed != null) bits.push(Math.round(d.speed) + " m/s");
+    return `<div class="tcard${d.confident ? " high" : ""}">
+      <span class="tc-ico">${DRONE_ICON[d.source] || "🛸"}</span>
+      <div class="tc-main">
+        <div class="tc-t">${title} <span class="wbadge${d.confident ? " high" : ""}">${esc(DRONE_TAG[d.source] || "UAV")}</span></div>
+        <div class="tc-s">${esc(d.mac)}${d.signal != null ? " · " + d.signal + " dBm" : ""}${d.airborne ? " · airborne" : ""}</div>
+        ${bits.length ? `<div class="tc-s">${bits.join(" · ")}</div>` : ""}
+        <div class="tc-meta">${links.length ? links.join(" · ") : "no location reported"}</div>
+      </div>
+      <button class="ignbtn tc-act" data-mac="${esc(d.mac)}" data-name="${esc(title)}" data-kind="drone" title="Stop flagging this device">Ignore</button></div>`;
+  }).join("");
+  body.querySelectorAll(".ignbtn").forEach(b => b.onclick = () => ignoreDevice(b.dataset.mac, b.dataset.name, b.dataset.kind));
+}
+function openDrones(){ if(droneDlg){ droneDlg.showModal(); renderDrones(); } }
+function updateDrones(w){
+  w = w || {count:0, items:[]};
+  DRONEN.items = w.items || [];
+  const pill = $("dronePill");
+  if(pill){ pill.classList.toggle("show", w.count > 0); $("droneCount").textContent = w.count; }
+  if(droneDlg && droneDlg.open) renderDrones();
+  for(const d of DRONEN.items){
+    if(DRONEN.seen.has(d.mac)) continue;
+    DRONEN.seen.add(d.mac);
+    if(DRONEN.primed){ showDroneToast(d); if(!WATCHN.muted) droneBeep(); }
+  }
+  DRONEN.primed = true;
+}
+if($("dronePill")) $("dronePill").onclick = openDrones;
+if($("droneClose")) $("droneClose").onclick = () => droneDlg.close();
+if(droneDlg) droneDlg.addEventListener("click", ev => {
+  if(ev.target !== droneDlg) return;
+  const r = droneDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) droneDlg.close();
+});
+
+// --- Item trackers (AirTag / Tile / SmartTag) + follow detection -----------
+const TRACK_ICON = {airtag:"🍎", samsung_tag:"🟦", tile:"⬜"};
+const TRACKN = {follSeen:new Set(), primed:false, items:[]};
+const trackerDlg = $("trackerDlg");
+function trackerBeep(){
+  try{ WATCHN.ctx = WATCHN.ctx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return; }
+  const c = WATCHN.ctx; if(c.resume) c.resume();
+  [988, 740, 988].forEach((f, i) => {   // urgent "it's following you" triple
+    const o = c.createOscillator(), g = c.createGain(), t = c.currentTime + i * 0.15;
+    o.type = "square"; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.24, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.13);
+    o.connect(g).connect(c.destination); o.start(t); o.stop(t + 0.14);
+  });
+}
+function showTrackerToast(t){
+  const box = $("watchBanner"); if(!box) return;
+  const el = document.createElement("div");
+  el.className = "wtoast foll";
+  el.innerHTML = `<span class="wt-ico">${TRACK_ICON[t.cat] || "📍"}</span>
+    <div class="wt-main"><div class="wt-t">${esc(t.label)} may be following you</div>
+    <div class="wt-s">${esc(t.name || "(no name)")} · ${esc(t.mac)}${t.reason ? " · " + esc(t.reason) : ""}</div></div>
+    <button class="wt-ign" aria-label="Ignore this device">Ignore</button>
+    <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-ign").onclick = e => { e.stopPropagation(); ignoreDevice(t.mac, t.label + (t.name ? " " + t.name : ""), "tracker"); el.remove(); };
+  el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
+  el.onclick = () => { openTrackers(); el.remove(); };
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 20000);
+  while(box.children.length > 5) box.firstChild.remove();
+}
+function renderTrackers(){
+  const body = $("trackerBody"); if(!body) return;
+  const items = TRACKN.items, now = Math.floor(Date.now() / 1000);
+  const foll = items.filter(t => t.following).length;
+  $("trackerDlgCount").textContent = items.length ? (foll ? foll + " following · " : "") + items.length + " nearby" : "";
+  if(!items.length){ body.innerHTML = `<div class="btempty">No item trackers nearby.</div>`; return; }
+  body.innerHTML = items.map(t => {
+    const mins = Math.floor(t.duration / 60);
+    const dur = mins >= 1 ? mins + " min" : t.duration + "s";
+    const badge = t.following ? `<span class="follbadge">FOLLOWING</span>` : `<span class="okbadge">nearby</span>`;
+    const meta = [`seen ${dur}`, `${t.hits}×`];
+    if(t.moved_m != null) meta.push(`moved ${t.moved_m} m`);
+    if(t.reason) meta.push(esc(t.reason));
+    meta.push(since(t.first, now) + " ago");
+    return `<div class="tcard${t.following ? " foll" : ""}">
+      <span class="tc-ico">${TRACK_ICON[t.cat] || "📍"}</span>
+      <div class="tc-main">
+        <div class="tc-t">${esc(t.label)} ${badge}</div>
+        <div class="tc-s">${esc(t.name || "(no name)")} · ${esc(t.mac)}${t.signal != null ? " · " + t.signal + " dBm" : ""}</div>
+        <div class="tc-meta">${meta.join(" · ")}</div>
+      </div>
+      <button class="ignbtn tc-act" data-mac="${esc(t.mac)}" data-name="${esc(t.label + (t.name ? " " + t.name : ""))}" data-kind="tracker" title="This is mine — stop flagging it">Ignore</button></div>`;
+  }).join("");
+  body.querySelectorAll(".ignbtn").forEach(b => b.onclick = () => ignoreDevice(b.dataset.mac, b.dataset.name, b.dataset.kind));
+}
+function openTrackers(){ if(trackerDlg){ trackerDlg.showModal(); renderTrackers(); } }
+function updateTrackers(w){
+  w = w || {count:0, following:0, items:[]};
+  TRACKN.items = w.items || [];
+  const pill = $("trackerPill");
+  if(pill){
+    pill.classList.toggle("show", w.count > 0);
+    pill.classList.toggle("alert", (w.following || 0) > 0);
+    $("trackerCount").textContent = w.count;
+    pill.title = (w.following || 0) > 0
+      ? `${w.following} tracker${w.following > 1 ? "s" : ""} following you — click to view`
+      : "Item trackers nearby (AirTag / Tile / SmartTag) — click to view";
+  }
+  if(trackerDlg && trackerDlg.open) renderTrackers();
+  for(const t of TRACKN.items){
+    if(!t.following || TRACKN.follSeen.has(t.mac)) continue;
+    TRACKN.follSeen.add(t.mac);
+    if(TRACKN.primed){ showTrackerToast(t); if(!WATCHN.muted) trackerBeep(); }
+  }
+  TRACKN.primed = true;
+}
+if($("trackerPill")) $("trackerPill").onclick = openTrackers;
+if($("trackerClose")) $("trackerClose").onclick = () => trackerDlg.close();
+if(trackerDlg) trackerDlg.addEventListener("click", ev => {
+  if(ev.target !== trackerDlg) return;
+  const r = trackerDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) trackerDlg.close();
+});
+
+// --- Ignored devices (whitelist) -------------------------------------------
+const wlDlg = $("wlDlg");
+let WL = [];
+async function ignoreDevice(mac, name, kind){
+  if(!mac) return;
+  try{
+    const r = await postJSON("/api/whitelist", {mac, name: name || "", kind: kind || "", action: "add"});
+    WL = r.devices || WL; renderWhitelist();
+  }catch(e){}
+}
+async function unignoreDevice(mac){
+  try{ const r = await postJSON("/api/whitelist", {mac, action: "remove"}); WL = r.devices || []; renderWhitelist(); }catch(e){}
+}
+async function loadWhitelist(){
+  try{ const r = await (await fetch("/api/whitelist", {cache:"no-store"})).json(); WL = r.devices || []; }catch(e){ WL = []; }
+  renderWhitelist();
+}
+function renderWhitelist(){
+  const body = $("wlBody"); if(!body) return;
+  $("wlCount").textContent = WL.length ? WL.length + " ignored" : "";
+  if(!WL.length){ body.innerHTML = `<div class="btempty">No ignored devices. Add one above, or press “Ignore” on a flagged device.</div>`; return; }
+  const now = Math.floor(Date.now() / 1000);
+  body.innerHTML = WL.map(d => `<div class="wlrow">
+    <div class="wl-main"><div class="wl-t">${esc(d.name || "(no label)")}</div>
+      <div class="wl-s">${esc(d.mac)}${d.kind ? " · " + esc(d.kind) : ""}${d.added ? " · since " + since(d.added, now) : ""}</div></div>
+    <button class="wl-x" data-mac="${esc(d.mac)}">Remove</button></div>`).join("");
+  body.querySelectorAll(".wl-x").forEach(b => b.onclick = () => unignoreDevice(b.dataset.mac));
+}
+function openWhitelist(){ if(wlDlg){ wlDlg.showModal(); loadWhitelist(); } }
+if($("wlClose")) $("wlClose").onclick = () => wlDlg.close();
+if($("wlAdd")) $("wlAdd").onclick = () => {
+  const el = $("wlMac"), mac = el.value.trim();
+  if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)){ el.focus(); el.style.borderColor = "var(--bad)"; return; }
+  el.style.borderColor = "";
+  ignoreDevice(mac, $("wlName").value.trim(), "manual");
+  el.value = ""; $("wlName").value = "";
+};
+if($("wlMac")) $("wlMac").addEventListener("keydown", ev => { if(ev.key === "Enter") $("wlAdd").click(); });
+if($("trkManage")) $("trkManage").onclick = openWhitelist;
+if($("drnManage")) $("drnManage").onclick = openWhitelist;
+if($("devManage")) $("devManage").onclick = openWhitelist;
+if(wlDlg) wlDlg.addEventListener("click", ev => {
+  if(ev.target !== wlDlg) return;
+  const r = wlDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) wlDlg.close();
+});
+
 function updateLora(l){
   const pill = $("loraPill"); if(!pill) return;
   l = l || {};

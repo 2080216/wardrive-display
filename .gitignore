@@ -8,3 +8,5 @@ track.json.tmp
 tile-cache/
 engagements.log
 engagements/
+whitelist.json
+whitelist.json.tmp

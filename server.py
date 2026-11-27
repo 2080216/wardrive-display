@@ -44,6 +44,8 @@ import netinfo
 import engage
 import watchlist
 import threats
+import drones
+import allowlist
 import rankings
 import tiles
 
@@ -51,6 +53,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
 TRACK_FILE = os.path.join(HERE, "track.json")
 DRIVES_LOG = os.path.join(HERE, "drives.csv")
+# Devices the user has chosen to ignore in detections (git-ignored).
+allowlist.init(os.path.join(HERE, "whitelist.json"))
 DRIVE_START = time.time()
 # The odometer (state["miles"]) persists across launches; a drive is logged
 # with only the miles added since this launch (or since Reset).
@@ -201,6 +205,8 @@ def watch_scan_loop():
         time.sleep(WATCH_SECONDS)
         with _lock:
             online, paused = state["online"], state["paused"]
+            gps_active = state["gps_active"]
+            glat, glon = state["lat"], state["lon"]
         if not online or paused:
             continue
         found = []
@@ -219,13 +225,29 @@ def watch_scan_loop():
                     continue
                 seen_now.add(mac)
                 prev = devs.get(mac)
-                devs[mac] = {
+                rec = {
                     "mac": mac, "phy": phy, "cat": d["watch"], "label": d["watch_label"],
                     "sev": d.get("watch_sev", "watch"), "note": d.get("watch_note", ""),
                     "name": (d.get("name") or d.get("ssid") or "").strip(), "manuf": d.get("manuf", ""),
                     "signal": d.get("signal"), "last": now,
                     "first": prev["first"] if prev else now,
                 }
+                # Follow bookkeeping for personal trackers (AirTag / SmartTag / Tile):
+                # how long it's stayed with us, and how far we've moved meanwhile.
+                if watchlist.is_tracker(rec["cat"]):
+                    first_pos = prev.get("first_pos") if prev else None
+                    moved = prev.get("moved_m") if prev else None
+                    had_gps = (prev.get("had_gps") if prev else False) or bool(gps_active)
+                    if gps_active and glat is not None and glon is not None:
+                        if first_pos is None:
+                            first_pos = [glat, glon]
+                        d_m = haversine_miles(first_pos[0], first_pos[1], glat, glon) * 1609.344
+                        moved = d_m if moved is None else max(moved, d_m)
+                    rec["first_pos"] = first_pos
+                    rec["moved_m"] = moved
+                    rec["had_gps"] = had_gps
+                    rec["hits"] = (prev.get("hits", 0) + 1) if prev else 1
+                devs[mac] = rec
                 if not prev:
                     newly += 1
             for mac in [m for m, v in devs.items() if now - v["last"] > WATCH_KEEP]:
@@ -233,6 +255,98 @@ def watch_scan_loop():
             if newly:
                 _watch["seq"] += newly
             _watch["updated"] = now
+
+
+def trackers_summary():
+    """Personal item-trackers (AirTag / SmartTag / Tile) seen recently, with
+    follow detection -- flagging any that has stayed with you as you moved."""
+    now = int(time.time())
+    with _watch_lock:
+        raw = [dict(d) for d in _watch["devices"].values()
+               if watchlist.is_tracker(d["cat"]) and now - d["last"] <= WATCH_KEEP]
+    items, following = [], 0
+    for d in raw:
+        dur = max(0, d["last"] - d["first"])
+        foll, reason = watchlist.follow_status(dur, d.get("moved_m"), d.get("had_gps", False))
+        if foll:
+            following += 1
+        items.append({
+            "mac": d["mac"], "cat": d["cat"], "label": d["label"], "name": d["name"],
+            "signal": d.get("signal"), "first": d["first"], "last": d["last"],
+            "duration": dur, "hits": d.get("hits", 1),
+            "moved_m": round(d["moved_m"]) if d.get("moved_m") is not None else None,
+            "following": foll, "reason": reason,
+        })
+    items.sort(key=lambda t: (not t["following"], -t["last"]))
+    return {"count": len(items), "following": following, "items": items[:40]}
+
+
+# Drones / UAVs: Kismet decodes DJI DroneID + Remote ID into a uav.device record;
+# we relay it and fall back to drone-maker OUIs / names (drones.py).
+DRONE_SECONDS = 4
+DRONE_KEEP = 900           # forget a drone this many seconds after it was last heard
+DRONE_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
+    ["kismet.device.base.commonname", "name"],
+    ["kismet.device.base.type", "type"],
+    ["kismet.device.base.manuf", "manuf"],
+    ["kismet.device.base.last_time", "last"],
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
+    ["kismet.device.base.location/kismet.common.location.avg_loc/kismet.common.location.geopoint", "loc"],
+    [drones.UAV_KEY, "uav"],
+]
+# Views to scan: all WiFi (DJI DroneID + WiFi Remote ID) and Bluetooth (BLE Remote ID).
+DRONE_VIEWS = ("phy-IEEE802.11", "phy-BTLE", "phy-Bluetooth")
+_drones = {"devices": {}, "updated": 0, "seq": 0}
+_drones_lock = threading.Lock()
+
+
+def drones_summary():
+    now = int(time.time())
+    with _drones_lock:
+        items = [d for d in _drones["devices"].values() if now - d["last"] <= DRONE_KEEP]
+        seq = _drones["seq"]
+    # Remote ID / UAV-confirmed first, then strongest signal.
+    items.sort(key=lambda d: (not d.get("confident"), -(d.get("signal") or -200)))
+    return {"count": len(items), "seq": seq, "items": items[:40]}
+
+
+def drone_scan_loop():
+    """Flag drones among Kismet's WiFi and Bluetooth devices."""
+    while True:
+        time.sleep(DRONE_SECONDS)
+        with _lock:
+            online, paused = state["online"], state["paused"]
+        if not online or paused:
+            continue
+        found = {}
+        for view in DRONE_VIEWS:
+            try:
+                rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
+                                              {"fields": DRONE_FIELDS}, timeout=15) or "[]")
+            except (RuntimeError, ValueError):
+                continue
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                hit = drones.classify(r)
+                if hit and hit["mac"] and not allowlist.contains(hit["mac"]):
+                    found[hit["mac"]] = hit
+        now = int(time.time())
+        with _drones_lock:
+            devs, newly = _drones["devices"], 0
+            for mac, hit in found.items():
+                prev = devs.get(mac)
+                hit["first"] = prev["first"] if prev else now
+                hit["last"] = now
+                devs[mac] = hit
+                if not prev:
+                    newly += 1
+            for mac in [m for m, v in devs.items() if now - v["last"] > DRONE_KEEP]:
+                del devs[mac]
+            if newly:
+                _drones["seq"] += newly
+            _drones["updated"] = now
 
 
 # Defensive WIDS: Kismet's attack alerts + a beacon-flood heuristic (threats.py).
@@ -576,6 +690,8 @@ def bluetooth_devices():
                 "packets": int(r.get("packets") or 0),
             })
             watchlist.tag(out[-1], uuids=r.get("uuids"), cid=r.get("cid"), mdata=r.get("mdata"))
+            if out[-1].get("watch") and allowlist.contains(out[-1]["mac"]):
+                out[-1]["watch"] = ""  # user chose to ignore this device
     out.sort(key=lambda d: -d["last"])
     return out
 
@@ -659,6 +775,8 @@ def wifi_networks():
             "packets": int(r.get("packets") or 0),
         })
         watchlist.tag(out[-1])
+        if out[-1].get("watch") and allowlist.contains(out[-1]["mac"]):
+            out[-1]["watch"] = ""  # user chose to ignore this device
     out.sort(key=lambda d: -d["last"])
     return out
 
@@ -670,6 +788,8 @@ MAP_FIELDS = [
     ["kismet.device.base.crypt", "crypt"],
     ["kismet.device.base.type", "type"],
     ["kismet.device.base.last_time", "last"],
+    ["kismet.device.base.signal/kismet.common.signal.max_signal", "best"],
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
     [_LOC, "loc"],
 ]
 
@@ -690,11 +810,17 @@ def map_devices(limit=3000):
                 if not (isinstance(loc, list) and len(loc) == 2 and (loc[0] or loc[1])):
                     continue  # never located (no GPS fix while heard)
                 name = r.get("name") or ""
+                # Strongest reading preferred (last can be a weak final sighting);
+                # used to weight the signal heatmap. None when never measured.
+                sig = _dbm(r.get("best"))
+                if sig is None:
+                    sig = _dbm(r.get("sig"))
                 out[key].append({
                     "lat": round(float(loc[1]), 6), "lon": round(float(loc[0]), 6),
                     "name": "" if name == r.get("mac") else name, "mac": r.get("mac") or "",
                     "sec": _security(r.get("crypt"))[0] if key == "wifi" else "",
                     "type": r.get("type") or "", "last": int(r.get("last") or 0),
+                    "sig": sig,
                 })
         out[key].sort(key=lambda d: -d["last"])
         out[key] = out[key][:limit]
@@ -1133,6 +1259,25 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"Kismet error ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/whitelist":
+            body = self._local_json()  # changes what gets flagged: only from this laptop
+            if body is None:
+                return
+            mac = str(body.get("mac") or "")
+            if str(body.get("action") or "add") == "remove":
+                ok = allowlist.remove(mac)
+            else:
+                ok = allowlist.add(mac, str(body.get("name") or ""), str(body.get("kind") or ""))
+                # Drop it from the live detections now, so it stops showing at once
+                # (the scan loops would otherwise keep it until its KEEP timeout).
+                norm = mac.strip().upper()
+                with _watch_lock:
+                    for k in [k for k in _watch["devices"] if k.upper() == norm]:
+                        del _watch["devices"][k]
+                with _drones_lock:
+                    for k in [k for k in _drones["devices"] if k.upper() == norm]:
+                        del _drones["devices"][k]
+            self._send(200, json.dumps({"ok": ok, "count": allowlist.count(), "devices": allowlist.items()}))
         elif self.path == "/api/tiles/clear":
             if self._local_json() is None:  # only from this laptop
                 return
@@ -1189,10 +1334,12 @@ class Handler(BaseHTTPRequestHandler):
             body["sky"] = SKY.snapshot()
             body["heading"] = heading_now()
             body["watch"] = watch_summary()
+            body["trackers"] = trackers_summary()
+            body["drones"] = drones_summary()
             body["threats"] = threats_summary()
             body["lora"] = lora_summary()
             self._send(200, json.dumps(body))
-        elif self.path.startswith("/api/track"):
+        elif self.path.startswith("/api/track") and not self.path.startswith("/api/trackers"):
             # Incremental: the page sends how many points it has (?from=N for
             # route id ?id=X) and gets only the new ones.
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
@@ -1229,6 +1376,12 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(ENGAGE.status() if ENGAGE else {"enabled": False}))
         elif self.path.startswith("/api/watch"):
             self._send(200, json.dumps(watch_summary()))
+        elif self.path.startswith("/api/trackers"):
+            self._send(200, json.dumps(trackers_summary()))
+        elif self.path.startswith("/api/drones"):
+            self._send(200, json.dumps(drones_summary()))
+        elif self.path.startswith("/api/whitelist"):
+            self._send(200, json.dumps({"devices": allowlist.items(), "count": allowlist.count()}))
         elif self.path.startswith("/api/threats"):
             self._send(200, json.dumps(threats_summary()))
         elif self.path.startswith("/api/lora"):
@@ -1314,6 +1467,7 @@ def main():
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     threading.Thread(target=watch_scan_loop, daemon=True).start()
+    threading.Thread(target=drone_scan_loop, daemon=True).start()
     threading.Thread(target=threats_loop, daemon=True).start()
     threading.Thread(target=lora_loop, daemon=True).start()
     RANKINGS.start()
