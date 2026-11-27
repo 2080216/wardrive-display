@@ -168,7 +168,7 @@ state = {
     "ble": 0,
     "bt": 0,
     "other": 0,
-    "wifi_sig": [],           # recent per-AP signal readings (dBm), strongest first
+    "wifi_sig": [],           # recent per-AP signal bars [{s:dBm, f:flagged}], strongest first
     "miles": 0.0,             # distance for THIS wardrive (resets each launch / Reset)
     "total_miles": 0.0,       # lifetime distance across every wardrive (persists)
     "gps_fix": 0,             # 0 none, 2 = 2D, 3 = 3D
@@ -811,6 +811,7 @@ def wifi_networks():
 # 1 s stats poll. Prefers APs heard recently (a live snapshot, like the Kismet
 # terminal's signal column), strongest first, capped.
 WIFI_SIG_FIELDS = [
+    ["kismet.device.base.macaddr", "mac"],
     ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
     ["kismet.device.base.last_time", "last"],
 ]
@@ -819,10 +820,20 @@ WIFI_SIG_FRESH = 120   # seconds: prefer APs heard this recently
 WIFI_SIG_MAX = 48      # most bars the backdrop ever shows
 
 
+def _flagged_wifi_macs():
+    """MACs of WiFi APs the watchlist has flagged (Flock, cameras, Pineapple...)."""
+    now = time.time()
+    with _watch_lock:
+        return {(d.get("mac") or "").upper()
+                for d in _watch["devices"].values()
+                if d.get("phy") == "wifi" and now - d["last"] <= WATCH_KEEP}
+
+
 def collect_wifi_signals():
     rows = json.loads(kismet_post("/devices/views/phydot11_accesspoints/devices.json",
                                   {"fields": WIFI_SIG_FIELDS}, timeout=8) or "[]")
     now = time.time()
+    flagged = _flagged_wifi_macs()
     fresh, any_sig = [], []
     for r in rows:
         if not isinstance(r, dict):
@@ -830,12 +841,18 @@ def collect_wifi_signals():
         d = _dbm(r.get("sig"))
         if d is None:
             continue
-        any_sig.append(d)
+        item = {"s": d, "f": (r.get("mac") or "").upper() in flagged}
+        any_sig.append(item)
         if now - int(r.get("last") or 0) <= WIFI_SIG_FRESH:
-            fresh.append(d)
+            fresh.append(item)
     picked = fresh or any_sig
-    picked.sort(reverse=True)  # strongest (closest to 0) first
-    return picked[:WIFI_SIG_MAX]
+    picked.sort(key=lambda i: -i["s"])  # strongest (closest to 0) first
+    # Keep every flagged AP in the capped set so an alert bar is never dropped.
+    flag_items = [i for i in picked if i["f"]]
+    rest = [i for i in picked if not i["f"]]
+    out = (flag_items + rest)[:WIFI_SIG_MAX]
+    out.sort(key=lambda i: -i["s"])  # re-sort for the left-to-right spectrum
+    return out
 
 
 def wifi_sig_loop():

@@ -292,9 +292,15 @@
   .tile.wifi::before{z-index:3}
   .sigbg{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
          display:flex;align-items:flex-end;gap:2px;padding:16px 14px 12px;transition:opacity .5s}
-  .sigbg.on{opacity:.2}
+  .sigbg.on{opacity:1}
   .sigbg i{flex:1 1 0;min-width:0;max-width:11px;align-self:flex-end;border-radius:1px 1px 0 0;
-           background:var(--wifi);transition:height .5s}
+           background:var(--wifi);opacity:.2;transition:height .5s,opacity .4s}
+  /* Flagged (notified) WiFi devices -- Flock, cameras, Pineapple -- show a red bar */
+  .sigbg i.flag{opacity:.95;background:var(--bad);
+                box-shadow:0 0 6px color-mix(in srgb,var(--bad) 70%,transparent);
+                animation:sigalert 1.4s ease-in-out infinite}
+  @keyframes sigalert{0%,100%{opacity:.6}50%{opacity:1}}
+  @media(prefers-reduced-motion:reduce){.sigbg i.flag{animation:none}}
 
   /* Adapters */
   .adapters{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
@@ -2149,8 +2155,12 @@ function updateWifiSig(sigs){
   while(el.childElementCount < want) el.appendChild(document.createElement("i"));
   const bars = el.children;
   for(let i = 0; i < want; i++){
-    const h = Math.max(6, Math.min(100, (Number(sigs[i]) + 95) / 60 * 100));
+    const o = sigs[i];
+    const dbm = (o && typeof o === "object") ? Number(o.s) : Number(o);
+    const flag = !!(o && typeof o === "object" && o.f);
+    const h = Math.max(6, Math.min(100, (dbm + 95) / 60 * 100));
     bars[i].style.height = h.toFixed(0) + "%";
+    bars[i].classList.toggle("flag", flag);
   }
 }
 // Faint radar backdrop on the Bluetooth tile: one blip per device (capped),
