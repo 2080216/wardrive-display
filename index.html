@@ -265,6 +265,36 @@
   .skybg .sats{height:100%;width:100%;gap:3px}
   .skybg .sat{max-width:22px}
   .skybg .sat .id{display:none}
+  /* Bluetooth tile: faint rotating radar backdrop, like the miles map / GPS sats */
+  .tile.bt>:not(.radarbg):not(.radaralert){position:relative;z-index:1}
+  .tile.bt::before{z-index:3}
+  .radarbg{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
+           display:flex;align-items:center;justify-content:center;padding:6px;transition:opacity .5s}
+  .radarbg.on{opacity:.2}
+  .radarbg svg{height:150%;width:auto;aspect-ratio:1;overflow:visible}
+  .radar-grid{fill:none;stroke:var(--bt);stroke-width:.8}
+  .radar-beam{fill:var(--bt);opacity:.22}
+  .radar-front{stroke:var(--bt);stroke-width:1.1;opacity:.85}
+  .radar-blips circle{fill:var(--bt)}
+  .radar-sweep{transform-box:view-box;transform-origin:50px 50px;animation:radarspin 4.5s linear infinite}
+  @keyframes radarspin{to{transform:rotate(360deg)}}
+  @media(prefers-reduced-motion:reduce){.radar-sweep{animation-duration:12s}}
+  /* Flagged (notified) Bluetooth devices: red contacts on a brighter overlay */
+  .radaralert{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
+              display:flex;align-items:center;justify-content:center;padding:6px;transition:opacity .4s}
+  .radaralert.on{opacity:.85}
+  .radaralert svg{height:150%;width:auto;aspect-ratio:1;overflow:visible}
+  .radaralert circle{fill:var(--bad);filter:drop-shadow(0 0 2px var(--bad));animation:blippulse 1.4s ease-in-out infinite}
+  @keyframes blippulse{0%,100%{opacity:.5}50%{opacity:1}}
+  @media(prefers-reduced-motion:reduce){.radaralert circle{animation:none}}
+  /* WiFi tile: faint per-AP signal bars as a backdrop, like the GPS sats */
+  .tile.wifi>:not(.sigbg){position:relative;z-index:1}
+  .tile.wifi::before{z-index:3}
+  .sigbg{position:absolute;inset:0;z-index:0;opacity:0;pointer-events:none;
+         display:flex;align-items:flex-end;gap:2px;padding:16px 14px 12px;transition:opacity .5s}
+  .sigbg.on{opacity:.2}
+  .sigbg i{flex:1 1 0;min-width:0;max-width:11px;align-self:flex-end;border-radius:1px 1px 0 0;
+           background:var(--wifi);transition:height .5s}
 
   /* Adapters */
   .adapters{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
@@ -584,12 +614,32 @@
   <div class="grid">
     <div class="tile wifi click" id="wifiTile" role="button" tabindex="0" aria-haspopup="dialog"
          title="Show the WiFi networks found">
+      <div class="sigbg" id="wifiSig" aria-hidden="true"></div>
       <div class="label"><span class="ic"></span>WiFi Networks</div>
       <div><span class="num" id="wifi">0</span></div>
       <div class="foot"><span id="wifiFoot">access points</span><span class="more">View list ›</span></div>
     </div>
     <div class="tile bt click" id="btTile" role="button" tabindex="0" aria-haspopup="dialog"
          title="Show the Bluetooth devices found">
+      <div class="radarbg" id="btRadar" aria-hidden="true">
+        <svg viewBox="0 0 100 100">
+          <g class="radar-grid">
+            <circle cx="50" cy="50" r="46"></circle>
+            <circle cx="50" cy="50" r="31"></circle>
+            <circle cx="50" cy="50" r="16"></circle>
+            <line x1="50" y1="4" x2="50" y2="96"></line>
+            <line x1="4" y1="50" x2="96" y2="50"></line>
+          </g>
+          <g class="radar-sweep">
+            <path class="radar-beam" d="M50,50 L50,4 A46,46 0 0 1 82.5,17.5 Z"></path>
+            <line class="radar-front" x1="50" y1="50" x2="50" y2="4"></line>
+          </g>
+          <g class="radar-blips" id="btBlips"></g>
+        </svg>
+      </div>
+      <div class="radaralert" id="btAlert" aria-hidden="true">
+        <svg viewBox="0 0 100 100"><g id="btFlags"></g></svg>
+      </div>
       <div class="label"><span class="ic"></span>Bluetooth Found</div>
       <div><span class="num" id="bt">0</span></div>
       <div class="foot"><span id="btFoot">BLE + classic</span><span class="more">View list ›</span></div>
@@ -862,8 +912,10 @@ async function tick(){
 
     $("wifi").textContent  = fmt(s.wifi);
     $("wifiFoot").textContent = `access points · ${fmt(s.wifi_devices||0)} radios total`;
+    updateWifiSig(s.wifi_sig);
     $("bt").textContent    = fmt(s.bluetooth);
     $("btFoot").textContent= `${fmt(s.ble)} BLE · ${fmt(s.bt)} classic`;
+    updateBtRadar(s.bluetooth, s.watch);
     $("miles").textContent = Number(s.miles).toFixed(1);
     $("milesTotal").textContent = Number(s.total_miles || 0).toFixed(1);
     $("speed").textContent = s.speed_mph ?? 0;
@@ -2083,6 +2135,65 @@ function showWatchToast(it){
   box.appendChild(el);
   setTimeout(() => el.remove(), 15000);
   while(box.children.length > 4) box.firstChild.remove();
+}
+// Faint signal-bar backdrop on the WiFi tile: one bar per recent AP reading,
+// height scaled from dBm (-95..-35), like the Kismet terminal's signal column.
+function updateWifiSig(sigs){
+  const el = $("wifiSig");
+  if(!el) return;
+  sigs = Array.isArray(sigs) ? sigs : [];
+  el.classList.toggle("on", sigs.length > 0);
+  const want = sigs.length;
+  // Reuse bar elements; only add/remove when the count changes, then set heights.
+  while(el.childElementCount > want) el.removeChild(el.lastChild);
+  while(el.childElementCount < want) el.appendChild(document.createElement("i"));
+  const bars = el.children;
+  for(let i = 0; i < want; i++){
+    const h = Math.max(6, Math.min(100, (Number(sigs[i]) + 95) / 60 * 100));
+    bars[i].style.height = h.toFixed(0) + "%";
+  }
+}
+// Faint radar backdrop on the Bluetooth tile: one blip per device (capped),
+// placed deterministically so the pattern is stable across refreshes.
+function btMacHash(m){
+  let h = 0; m = String(m);
+  for(let i = 0; i < m.length; i++) h = (h * 31 + m.charCodeAt(i)) >>> 0;
+  return h;
+}
+function updateBtRadar(count, watch){
+  const radar = $("btRadar"), blips = $("btBlips");
+  if(!radar || !blips) return;
+  const n = Number(count) || 0;
+  radar.classList.toggle("on", n > 0);
+  const k = Math.min(n, 18);
+  if(blips.childElementCount !== k){  // only rebuild the ambient field when the count changes
+    const GA = 2.399963;  // golden angle — even, non-clumping spread
+    let out = "";
+    for(let i = 0; i < k; i++){
+      const r = 8 + ((i * 37) % 100) / 100 * 38;      // radius 8..46, stable per i
+      const a = i * GA;
+      const x = 50 + r * Math.cos(a), y = 50 + r * Math.sin(a);
+      const rad = (1.1 + (i % 3) * 0.5).toFixed(1);
+      out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${rad}"></circle>`;
+    }
+    blips.innerHTML = out;
+  }
+  // Flagged (notified) Bluetooth devices -> red, pulsing contacts. Position is
+  // derived from the MAC so each device sits at a stable spot (no jitter).
+  const alert = $("btAlert"), flags = $("btFlags");
+  if(!alert || !flags) return;
+  const items = ((watch && watch.items) || []).filter(d => d && d.phy === "bt").slice(0, 12);
+  alert.classList.toggle("on", items.length > 0);
+  const sig = items.map(d => d.mac).join(",");
+  if(flags.dataset.sig === sig) return;  // same set of flagged devices — leave it be
+  flags.dataset.sig = sig;
+  flags.innerHTML = items.map(d => {
+    const h = btMacHash(d.mac);
+    const a = (h % 360) * Math.PI / 180;
+    const r = 12 + ((h >>> 9) % 33);                 // 12..44, stable per MAC
+    const x = 50 + r * Math.cos(a), y = 50 + r * Math.sin(a);
+    return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="2.6"></circle>`;
+  }).join("");
 }
 function updateWatch(w){
   w = w || {count:0, items:[]};

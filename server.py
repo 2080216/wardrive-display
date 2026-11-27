@@ -168,6 +168,7 @@ state = {
     "ble": 0,
     "bt": 0,
     "other": 0,
+    "wifi_sig": [],           # recent per-AP signal readings (dBm), strongest first
     "miles": 0.0,             # distance for THIS wardrive (resets each launch / Reset)
     "total_miles": 0.0,       # lifetime distance across every wardrive (persists)
     "gps_fix": 0,             # 0 none, 2 = 2D, 3 = 3D
@@ -803,6 +804,53 @@ def wifi_networks():
             out[-1]["watch"] = ""  # user chose to ignore this device
     out.sort(key=lambda d: -d["last"])
     return out
+
+
+# Per-AP signal readings for the WiFi tile's ghosted "signal" backdrop. Kept
+# slim (two fields) and polled on its own slow loop so it doesn't weigh on the
+# 1 s stats poll. Prefers APs heard recently (a live snapshot, like the Kismet
+# terminal's signal column), strongest first, capped.
+WIFI_SIG_FIELDS = [
+    ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
+    ["kismet.device.base.last_time", "last"],
+]
+WIFI_SIG_SECONDS = 5
+WIFI_SIG_FRESH = 120   # seconds: prefer APs heard this recently
+WIFI_SIG_MAX = 48      # most bars the backdrop ever shows
+
+
+def collect_wifi_signals():
+    rows = json.loads(kismet_post("/devices/views/phydot11_accesspoints/devices.json",
+                                  {"fields": WIFI_SIG_FIELDS}, timeout=8) or "[]")
+    now = time.time()
+    fresh, any_sig = [], []
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        d = _dbm(r.get("sig"))
+        if d is None:
+            continue
+        any_sig.append(d)
+        if now - int(r.get("last") or 0) <= WIFI_SIG_FRESH:
+            fresh.append(d)
+    picked = fresh or any_sig
+    picked.sort(reverse=True)  # strongest (closest to 0) first
+    return picked[:WIFI_SIG_MAX]
+
+
+def wifi_sig_loop():
+    while True:
+        time.sleep(WIFI_SIG_SECONDS)
+        with _lock:
+            online, paused = state["online"], state["paused"]
+        if not online or paused:
+            continue
+        try:
+            sigs = collect_wifi_signals()
+        except (RuntimeError, ValueError):
+            continue
+        with _lock:
+            state["wifi_sig"] = sigs
 
 
 _LOC = "kismet.device.base.location/kismet.common.location.avg_loc/kismet.common.location.geopoint"
@@ -1503,6 +1551,7 @@ def main():
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     threading.Thread(target=watch_scan_loop, daemon=True).start()
+    threading.Thread(target=wifi_sig_loop, daemon=True).start()
     threading.Thread(target=drone_scan_loop, daemon=True).start()
     threading.Thread(target=threats_loop, daemon=True).start()
     threading.Thread(target=lora_loop, daemon=True).start()

@@ -10,3 +10,4 @@ engagements.log
 engagements/
 whitelist.json
 whitelist.json.tmp
+.server.log
