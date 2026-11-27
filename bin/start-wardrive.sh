@@ -16,7 +16,11 @@ URL="http://localhost:$PORT"
 #   * every Bluetooth adapter (hciN)
 # The WiFi interface carrying your internet connection is skipped so Kismet
 # doesn't take it over. List anything else to leave out here:
-EXCLUDE=()          # e.g. EXCLUDE=(wlan2 hci1)
+# Dropped 2026-11-27: these adapters sat at ~0 packets (stuck/flaky) and were
+# throwing Kismet SOURCEERRORs — fewer, working sources are far more stable than
+# many flaky ones. NOTE: this matches by interface NAME, which can shuffle when
+# USB dongles are re-plugged or on reboot; re-check the names if capture looks off.
+EXCLUDE=(wlan6 wlan7 hci0)   # e.g. EXCLUDE=(wlan2 hci1)
 # More adapters can still be switched on later from the dashboard's Adapters strip.
 # --------------------------------------------------------------------------------
 

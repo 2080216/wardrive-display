@@ -323,7 +323,7 @@ def drone_scan_loop():
         for view in DRONE_VIEWS:
             try:
                 rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
-                                              {"fields": DRONE_FIELDS}, timeout=15) or "[]")
+                                              {"fields": DRONE_FIELDS}, timeout=8) or "[]")
             except (RuntimeError, ValueError):
                 continue
             for r in rows:
@@ -615,24 +615,39 @@ atexit.register(log_on_exit)
 # ---------------------------------------------------------------------------
 # Kismet client
 # ---------------------------------------------------------------------------
-def kismet_get(path):
-    url = KISMET_URL + path
-    req = urllib.request.Request(url)
+# Cap how many requests the dashboard fires at Kismet at once. The poll, watch,
+# drone and threat loops plus any open device list / map can otherwise hit
+# Kismet with a dozen parallel queries and push a busy Kismet over; this keeps a
+# ceiling and, when Kismet is wedged, fails a caller fast instead of piling on.
+_KISMET_GATE = threading.BoundedSemaphore(6)
+
+
+def _kismet_auth(req):
     if KISMET_USER:
         token = base64.b64encode(f"{KISMET_USER}:{KISMET_PASS}".encode()).decode()
         req.add_header("Authorization", "Basic " + token)
-    with urllib.request.urlopen(req, timeout=4) as resp:
-        return json.loads(resp.read().decode())
 
 
-def kismet_post(path, payload, timeout=25):
+def kismet_get(path):
+    req = urllib.request.Request(KISMET_URL + path)
+    _kismet_auth(req)
+    if not _KISMET_GATE.acquire(timeout=3):
+        raise RuntimeError("Kismet busy (too many requests in flight)")
+    try:
+        with urllib.request.urlopen(req, timeout=4) as resp:
+            return json.loads(resp.read().decode())
+    finally:
+        _KISMET_GATE.release()
+
+
+def kismet_post(path, payload, timeout=12):
     """Run a Kismet command (.cmd). Raises RuntimeError with Kismet's message."""
     body = urllib.parse.urlencode({"json": json.dumps(payload)}).encode()
     req = urllib.request.Request(KISMET_URL + path, data=body, method="POST")
     req.add_header("Content-Type", "application/x-www-form-urlencoded")
-    if KISMET_USER:
-        token = base64.b64encode(f"{KISMET_USER}:{KISMET_PASS}".encode()).decode()
-        req.add_header("Authorization", "Basic " + token)
+    _kismet_auth(req)
+    if not _KISMET_GATE.acquire(timeout=3):
+        raise RuntimeError("Kismet busy (too many requests in flight)")
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode(errors="replace")
@@ -645,6 +660,8 @@ def kismet_post(path, payload, timeout=25):
         raise RuntimeError(text or f"Kismet HTTP {e.code}")
     except urllib.error.URLError as e:
         raise RuntimeError(f"Kismet not reachable ({e.reason})")
+    finally:
+        _KISMET_GATE.release()
 
 
 BT_FIELDS = [
@@ -669,7 +686,7 @@ def bluetooth_devices():
     for view in ("phy-Bluetooth", "phy-BTLE"):
         try:
             rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
-                                          {"fields": BT_FIELDS}, timeout=15) or "[]")
+                                          {"fields": BT_FIELDS}, timeout=8) or "[]")
         except RuntimeError:
             continue  # view absent (e.g. no BTLE source) -- not an error
         for r in rows:
@@ -747,7 +764,7 @@ def _band(freq_khz, channel):
 def wifi_networks():
     """Every WiFi access point Kismet has seen this session, newest first."""
     rows = json.loads(kismet_post("/devices/views/phydot11_accesspoints/devices.json",
-                                  {"fields": WIFI_FIELDS}, timeout=15) or "[]")
+                                  {"fields": WIFI_FIELDS}, timeout=8) or "[]")
     out = []
     for r in rows:
         if not isinstance(r, dict):
@@ -802,7 +819,7 @@ def map_devices(limit=3000):
         for view in views:
             try:
                 rows = json.loads(kismet_post(f"/devices/views/{view}/devices.json",
-                                              {"fields": MAP_FIELDS}, timeout=15) or "[]")
+                                              {"fields": MAP_FIELDS}, timeout=8) or "[]")
             except (RuntimeError, ValueError):
                 continue
             for r in rows:
@@ -862,7 +879,7 @@ def all_devices():
             continue
         try:
             rows = json.loads(kismet_post(f"/devices/views/{urllib.parse.quote(vid)}/devices.json",
-                                          {"fields": OTHER_FIELDS}, timeout=15) or "[]")
+                                          {"fields": OTHER_FIELDS}, timeout=8) or "[]")
         except (RuntimeError, ValueError):
             continue
         for r in rows:
@@ -1460,6 +1477,16 @@ def _shutdown_server():
         _server.shutdown()
 
 
+class DashboardServer(ThreadingHTTPServer):
+    # A bigger accept backlog so a burst of requests (the 1s poll + a device
+    # list + the map + vendor files) isn't refused while some handler threads
+    # are briefly blocked on a slow Kismet -- that backlog filling is what made
+    # the whole page freeze. daemon_threads lets the server exit cleanly even
+    # with a handler stuck on Kismet.
+    daemon_threads = True
+    request_queue_size = 128
+
+
 def main():
     global _server
     load_state()
@@ -1472,7 +1499,7 @@ def main():
     threading.Thread(target=lora_loop, daemon=True).start()
     RANKINGS.start()
     SKY.start()
-    srv = ThreadingHTTPServer(("0.0.0.0", LISTEN_PORT), Handler)
+    srv = DashboardServer(("0.0.0.0", LISTEN_PORT), Handler)
     _server = srv
     print(f"Wardrive display: http://localhost:{LISTEN_PORT}")
     print(f"Polling Kismet at {KISMET_URL} every {POLL_SECONDS}s")
