@@ -25,10 +25,22 @@ URL="http://localhost:$PORT"
 # many flaky ones. NOTE: this matches by interface NAME, which can shuffle when
 # USB dongles are re-plugged or on reboot; re-check the names if capture looks off.
 EXCLUDE=(wlan6 wlan7 hci0)   # e.g. EXCLUDE=(wlan2 hci1)
+# Exclude by DRIVER too -- survives interface-name shuffles. rtw88_8822bu (the
+# Realtek 8822BU USB chip) is unreliable for monitor-mode channel hopping: the
+# driver trips a WARN in its tx-power code on channel set, and when its capture
+# helper then dies Kismet's dead-IPC reaper segfaults and takes the whole
+# session down (observed 2026-11-28). Keep these drivers out of capture.
+EXCLUDE_DRIVERS=(rtw88_8822bu)
 # More adapters can still be switched on later from the dashboard's Adapters strip.
 # --------------------------------------------------------------------------------
 
 excluded() { local x; for x in "${EXCLUDE[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1; }
+# Driver of an interface (empty if none), e.g. driver_of wlan2 -> rtw88_8822bu.
+driver_of() { basename "$(readlink -f "/sys/class/net/$1/device/driver" 2>/dev/null)" 2>/dev/null; }
+excluded_driver() {  # $1 = driver name; true if it's in EXCLUDE_DRIVERS
+  [ "${#EXCLUDE_DRIVERS[@]}" -eq 0 ] && return 1
+  local x; for x in "${EXCLUDE_DRIVERS[@]}"; do [ "$x" = "$1" ] && return 0; done; return 1
+}
 
 monitor_capable() {  # $1 = phy name; true if "* monitor" is a supported mode
   iw phy "$1" info 2>/dev/null | awk '
@@ -39,7 +51,7 @@ monitor_capable() {  # $1 = phy name; true if "* monitor" is a supported mode
 }
 
 detect_adapters() {
-  local route_if dev name phy
+  local route_if dev name phy drv
   route_if=$(ip -o route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
   # One interface per physical card (phy). Kismet leaves a monitor interface
   # behind (wlan1 -> wlan1mon); handing it both would make two sources fight
@@ -58,6 +70,8 @@ detect_adapters() {
     if excluded "$name"; then echo "    - $name: excluded in launcher" >&2; continue; fi
     if [ "$name" = "$route_if" ]; then echo "    - $name: skipped (your internet connection)" >&2; continue; fi
     if [ "$name" = "$AP_IFACE" ]; then echo "    - $name: skipped (reserved for the field hotspot)" >&2; continue; fi
+    drv=$(driver_of "$name")
+    if excluded_driver "$drv"; then echo "    - $name: skipped (driver $drv unreliable for capture)" >&2; continue; fi
     if ! monitor_capable "$phy"; then echo "    - $name: skipped (no monitor mode)" >&2; continue; fi
     echo "    + $name: WiFi" >&2
     printf '%s\n' "$name"
