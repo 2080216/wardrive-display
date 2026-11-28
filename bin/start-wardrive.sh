@@ -145,5 +145,21 @@ else
     echo "    and switch it on from the dashboard's Adapters strip."
   fi
   echo "[*] Starting Kismet as $USER (logs -> $WARDIR): kismet ${KISMET_ARGS[*]}"
-  kismet "${KISMET_ARGS[@]}"
+  # Supervise Kismet. Kismet 2026.10 has a datasource-teardown bug: when any
+  # capture helper dies ("Remote side closed read pipe") its dead-IPC reaper can
+  # segfault and crash the whole process. Until that's fixed upstream, relaunch
+  # on a crash (signal death, exit code >= 128) so the wardrive keeps capturing.
+  # A clean exit or Ctrl-C (handled via the flag below) stops for good.
+  kismet_stop=0
+  trap 'kismet_stop=1' INT TERM
+  while true; do
+    kismet "${KISMET_ARGS[@]}"
+    rc=$?
+    if [ "$kismet_stop" -eq 1 ] || [ "$rc" -lt 128 ]; then
+      break                                    # user quit / Kismet chose to exit
+    fi
+    echo "[!] Kismet crashed (signal $((rc - 128))). Restarting in 3s -- Ctrl-C to stop." >&2
+    sleep 3
+  done
+  trap - INT TERM
 fi

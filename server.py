@@ -733,6 +733,10 @@ def kismet_get(path):
     try:
         with urllib.request.urlopen(req, timeout=4) as resp:
             return json.loads(resp.read().decode())
+    except urllib.error.URLError as e:
+        raise RuntimeError(f"Kismet not reachable ({e.reason})")
+    except OSError as e:  # ConnectionResetError / TimeoutError when Kismet dies
+        raise RuntimeError(f"Kismet connection lost ({e})")
     finally:
         _KISMET_GATE.release()
 
@@ -757,6 +761,12 @@ def kismet_post(path, payload, timeout=12):
         raise RuntimeError(text or f"Kismet HTTP {e.code}")
     except urllib.error.URLError as e:
         raise RuntimeError(f"Kismet not reachable ({e.reason})")
+    except OSError as e:
+        # Kismet dying mid-response raises ConnectionResetError (and timeouts
+        # raise TimeoutError) straight from read()/getresponse() -- not wrapped
+        # by URLError. Surface them as RuntimeError so poll loops that catch
+        # RuntimeError survive a Kismet crash instead of the thread dying.
+        raise RuntimeError(f"Kismet connection lost ({e})")
     finally:
         _KISMET_GATE.release()
 
