@@ -68,7 +68,11 @@ detect_adapters() {
 }
 
 disp_pid=""
-cleanup() { [ -n "$disp_pid" ] && kill "$disp_pid" 2>/dev/null; }
+cleanup() {
+  # Restore normal wifi on wlan0 (no-op unless our hotspot is actually up).
+  "$PROJECT/bin/wifi-ap.sh" down 2>/dev/null || true
+  [ -n "$disp_pid" ] && kill "$disp_pid" 2>/dev/null
+}
 trap cleanup EXIT
 
 # 1) Start the display server unless it's already answering.
@@ -79,6 +83,13 @@ if ! curl -s -m1 "$URL/api/stats" >/dev/null 2>&1; then
 else
   echo "[*] Display already running on $URL"
 fi
+
+# 1b) Field hotspot. If wlan0 is NOT attached to a WiFi network, turn it into a
+#     WPA2 access point (name/password from config.ini's [ap] section) so a
+#     phone can reach the dashboard while driving. If wlan0 already has a
+#     network (e.g. home WiFi), this is a no-op and your internet is untouched.
+#     Torn down again by cleanup() when this window closes.
+LISTEN_PORT="$PORT" "$PROJECT/bin/wifi-ap.sh" auto || true
 
 # 2) Open the dashboard in the browser once it responds.
 (
