@@ -1181,7 +1181,10 @@ def poll_loop():
                 lon = loc.get("kismet.common.location.lon")
                 lat = float(lat) if lat not in (None, 0) else None
                 lon = float(lon) if lon not in (None, 0) else None
-            speed_ms = float(loc.get("kismet.common.location.speed", 0) or 0)
+            # Kismet reports kismet.common.location.speed in km/h (not m/s --
+            # treating it as m/s overstated speed by exactly 3.6x, the m/s->km/h
+            # constant: a true 5 mph showed as ~18). Convert km/h -> mph.
+            speed_kmh = float(loc.get("kismet.common.location.speed", 0) or 0)
 
             with _lock:
                 state["online"] = True
@@ -1196,7 +1199,7 @@ def poll_loop():
                 state["gps_active"] = fix >= 2 and lat is not None
                 state["lat"] = lat
                 state["lon"] = lon
-                state["speed_mph"] = round(speed_ms * 2.2369363, 1)
+                state["speed_mph"] = round(speed_kmh * 0.62137119, 1)
                 state["updated"] = int(time.time())
 
                 # Accumulate distance between successive valid fixes.
