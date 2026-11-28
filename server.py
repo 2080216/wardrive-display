@@ -429,6 +429,58 @@ def lora_loop():
             _lora["online"], _lora["nodes"], _lora["updated"] = online, nodes, int(time.time())
 
 
+# --- Field hotspot (wlan0 AP) control, driven by bin/wifi-ap.sh ----------------
+_ap_lock = threading.Lock()
+_ap_cache = {"t": 0.0, "st": None}
+
+
+def _ap_script():
+    return os.path.join(HERE, "bin", "wifi-ap.sh")
+
+
+def ap_summary(force=False):
+    """Hotspot state for the dashboard button. nmcli is slow, so cache ~5 s;
+    a toggle clears the cache so the button reflects it at once."""
+    if not force and _ap_cache["st"] is not None and time.time() - _ap_cache["t"] < 5:
+        return _ap_cache["st"]
+    pw = _site_opt("ap", "password")
+    st = {"on": False, "ssid": _site_opt("ap", "ssid") or "Wardrive",
+          "ip": "", "configured": bool(pw and len(pw) >= 8)}
+    try:
+        active = subprocess.run(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"],
+                                capture_output=True, text=True, timeout=4).stdout.splitlines()
+        st["on"] = "wardrive-ap" in active
+        if st["on"]:
+            out = subprocess.run(["nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show", "wlan0"],
+                                 capture_output=True, text=True, timeout=4).stdout
+            for line in out.splitlines():
+                if line.startswith("IP4.ADDRESS"):
+                    st["ip"] = line.split(":", 1)[1].split("/")[0]
+                    break
+    except (OSError, subprocess.SubprocessError):
+        pass
+    _ap_cache.update(t=time.time(), st=st)
+    return st
+
+
+def ap_set(action):
+    """Run `wifi-ap.sh up|down`. Returns (ok, last_message)."""
+    if action not in ("up", "down"):
+        return False, "bad action"
+    with _ap_lock:
+        try:
+            r = subprocess.run([_ap_script(), action],
+                               capture_output=True, text=True, timeout=60)
+        except subprocess.TimeoutExpired:
+            _ap_cache["st"] = None
+            return False, "timed out"
+        except OSError as e:
+            return False, str(e)
+    _ap_cache["st"] = None  # next read re-checks nmcli
+    lines = (r.stderr or r.stdout or "").strip().splitlines()
+    return r.returncode == 0, (lines[-1].removeprefix("[ap] ") if lines else "")
+
+
 
 def load_state():
     global _drive_start_miles
@@ -1377,6 +1429,27 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/rankings/refresh":
             started = RANKINGS.request_refresh()
             self._send(200, json.dumps({"ok": True, "started": started}))
+        elif self.path == "/api/ap":
+            body = self._local_json()  # toggling wlan0's radio: only from this laptop
+            if body is None:
+                return
+            action = body.get("action")
+            if action == "toggle":
+                action = "down" if ap_summary(force=True)["on"] else "up"
+            elif action == "on":
+                action = "up"
+            elif action == "off":
+                action = "down"
+            if action not in ("up", "down"):
+                self._send(400, json.dumps({"ok": False, "error": "action must be on / off / toggle"}))
+                return
+            if action == "up" and not ap_summary()["configured"]:
+                self._send(400, json.dumps({"ok": False,
+                    "error": "set an [ap] password (>= 8 chars) in config.ini first",
+                    "ap": ap_summary(force=True)}))
+                return
+            ok, msg = ap_set(action)
+            self._send(200, json.dumps({"ok": ok, "msg": msg, "ap": ap_summary(force=True)}))
         elif self.path == "/api/stop":
             if self._local_json() is None:  # only from this laptop
                 return
@@ -1429,6 +1502,7 @@ class Handler(BaseHTTPRequestHandler):
             body["drones"] = drones_summary()
             body["threats"] = threats_summary()
             body["lora"] = lora_summary()
+            body["ap"] = ap_summary()
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/track") and not self.path.startswith("/api/trackers"):
             # Incremental: the page sends how many points it has (?from=N for

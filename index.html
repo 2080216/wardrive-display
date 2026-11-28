@@ -81,6 +81,9 @@
   .ctl.pause.active{background:color-mix(in srgb,var(--gps) 16%,transparent)}
   .ctl.stop{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
   .ctl.stop:hover{border-color:var(--bad)}
+  .ctl.ap[aria-pressed=true]{color:var(--wifi);border-color:color-mix(in srgb,var(--wifi) 55%,var(--edge));
+        background:color-mix(in srgb,var(--wifi) 15%,transparent)}
+  .ctl.ap[aria-pressed=true]:hover{border-color:var(--wifi)}
   .ctl[disabled]{opacity:.35;cursor:not-allowed}
   .ctl[disabled]:hover{border-color:color-mix(in srgb,currentColor 45%,var(--edge))}
   .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
@@ -602,6 +605,7 @@
       <h1>Wardrive</h1><span class="sub" id="livetag">LIVE</span>
     </div>
     <div class="controls">
+      <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="wlan0 field hotspot">📶 AP</button>
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
       <button id="engbtn" class="ctl" aria-haspopup="dialog" hidden>Engagement</button>
@@ -886,6 +890,33 @@ function setRemoteUI(remote){
   }
 }
 
+// wlan0 field hotspot toggle. Only usable on the laptop itself (like Pause/Stop)
+// and only when an [ap] password is configured.
+function setApUI(ap){
+  if(!ap) return;
+  const b = $("apbtn");
+  b.disabled = remoteUI || !ap.configured;
+  b.dataset.on = ap.on ? "1" : "0";
+  b.setAttribute("aria-pressed", ap.on ? "true" : "false");
+  b.textContent = ap.on ? "📶 AP on" : "📶 AP off";
+  b.title = remoteUI ? "Only works on the wardrive laptop"
+          : !ap.configured ? "Set an [ap] password (≥8 chars) in config.ini to use the hotspot"
+          : ap.on ? `Hotspot “${ap.ssid}” is broadcasting${ap.ip ? " · " + ap.ip : ""} — click to turn off`
+                  : `Turn on the wlan0 hotspot “${ap.ssid}” — disconnects wlan0 from any WiFi`;
+}
+$("apbtn").onclick = async () => {
+  const b = $("apbtn");
+  if(b.disabled) return;
+  const turningOn = b.dataset.on !== "1";
+  if(turningOn && !confirm("Start the wlan0 hotspot?\n\nIf wlan0 is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.")) return;
+  b.disabled = true;
+  const prev = b.textContent;
+  b.textContent = turningOn ? "📶 …" : "📶 …";
+  let res = {};
+  try{ res = await (await fetch("/api/ap",{method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"toggle"})})).json(); }catch(e){}
+  if(res.ap) setApUI(res.ap); else { b.disabled = false; b.textContent = prev; }
+  if(res.ok === false && res.error) $("errbox").textContent = res.error;
+};
 $("pausebtn").onclick = async () => {
   if(stopped) return;
   try{ const r = await fetch("/api/pause",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); setPausedUI((await r.json()).paused); }catch(e){}
@@ -915,6 +946,7 @@ async function tick(){
     const online = s.online;
     if(s.paused !== paused) setPausedUI(s.paused);
     setRemoteUI(!s.local);
+    setApUI(s.ap);
     // Where other devices can open this dashboard (changes with the network)
     const lan = s.lan || [], lu = $("lanUrl");
     const lanHtml = lan.length ? "Other devices: " + lan.map(a =>
