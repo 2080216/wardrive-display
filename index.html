@@ -799,7 +799,7 @@
       <span class="cnt" id="trackerDlgCount"></span>
       <button class="xbtn" id="trackerClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="trackerBody"></div>
-    <div class="btfoot">AirTags, Tiles and SmartTags nearby. Red = following you (seen for a while as you moved). <button class="mgrlink" id="trkManage">Manage ignored</button></div>
+    <div class="btfoot">AirTags, Tiles and SmartTags nearby. Red = following you (seen for a while as you moved). <button class="mgrlink" id="trkNotify">🔔 Notifications on</button> · <button class="mgrlink" id="trkManage">Manage ignored</button></div>
   </dialog>
   <dialog class="btdlg wldlg" id="wlDlg" aria-labelledby="wlTitle">
     <div class="bthead"><div class="row1"><h2 id="wlTitle">IGNORED DEVICES</h2>
@@ -2454,7 +2454,8 @@ if(droneDlg) droneDlg.addEventListener("click", ev => {
 
 // --- Item trackers (AirTag / Tile / SmartTag) + follow detection -----------
 const TRACK_ICON = {airtag:"🍎", samsung_tag:"🟦", tile:"⬜"};
-const TRACKN = {follSeen:new Set(), primed:false, items:[]};
+const TRACKN = {follSeen:new Set(), primed:false, items:[], notify:true};
+try{ TRACKN.notify = localStorage.getItem("tracker_notify") !== "0"; }catch(e){}
 const trackerDlg = $("trackerDlg");
 function trackerBeep(){
   try{ WATCHN.ctx = WATCHN.ctx || new (window.AudioContext || window.webkitAudioContext)(); }catch(e){ return; }
@@ -2524,7 +2525,7 @@ function updateTrackers(w){
   for(const t of TRACKN.items){
     if(!t.following || TRACKN.follSeen.has(t.mac)) continue;
     TRACKN.follSeen.add(t.mac);
-    if(TRACKN.primed){ showTrackerToast(t); if(!WATCHN.muted) trackerBeep(); }
+    if(TRACKN.primed && TRACKN.notify){ showTrackerToast(t); if(!WATCHN.muted) trackerBeep(); }
   }
   TRACKN.primed = true;
 }
@@ -2574,6 +2575,21 @@ if($("wlAdd")) $("wlAdd").onclick = () => {
   el.value = ""; $("wlName").value = "";
 };
 if($("wlMac")) $("wlMac").addEventListener("keydown", ev => { if(ev.key === "Enter") $("wlAdd").click(); });
+function syncTrkNotify(){
+  const b = $("trkNotify"); if(!b) return;
+  b.textContent = TRACKN.notify ? "🔔 Notifications on" : "🔕 Notifications off";
+  b.title = TRACKN.notify
+    ? "Pop-up + sound when a tracker may be following. Click to log silently instead."
+    : "Following trackers are still logged here and on the pill — no pop-up or sound. Click to re-enable.";
+}
+if($("trkNotify")){
+  syncTrkNotify();
+  $("trkNotify").onclick = () => {
+    TRACKN.notify = !TRACKN.notify;
+    try{ localStorage.setItem("tracker_notify", TRACKN.notify ? "1" : "0"); }catch(e){}
+    syncTrkNotify();
+  };
+}
 if($("trkManage")) $("trkManage").onclick = openWhitelist;
 if($("drnManage")) $("drnManage").onclick = openWhitelist;
 if($("devManage")) $("devManage").onclick = openWhitelist;
