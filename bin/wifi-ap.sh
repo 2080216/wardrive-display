@@ -18,7 +18,6 @@
 # while it is connected -- it only claims the radio when it is otherwise idle.
 set -u
 
-AP_IF="wlan0"
 AP_CON="wardrive-ap"
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CFG="$PROJECT/config.ini"
@@ -39,9 +38,16 @@ ini_get() {  # $1 = section, $2 = key
     }' "$CFG" 2>/dev/null
 }
 
-SSID="$(ini_get ap ssid)";         SSID="${SSID:-Wardrive}"
+# AP radio. Default wlan0, but the laptop's built-in Broadcom (brcmfmac) chip,
+# while it reports AP support, does NOT pass client data in AP mode -- phones
+# associate but never get a DHCP lease. Point [ap] iface at a USB adapter whose
+# driver does softAP properly (MediaTek mt7921u, Realtek rtw88, etc.) instead.
+# AP_IFACE in the environment (set by the dashboard when you pick a radio) wins
+# over config.ini, so a selection takes effect without a reparse race.
+AP_IF="${AP_IFACE:-$(ini_get ap iface)}"; AP_IF="${AP_IF:-wlan0}"
+SSID="$(ini_get ap ssid)";          SSID="${SSID:-Wardrive}"
 PASS="$(ini_get ap password)"
-BAND="$(ini_get ap band)";          BAND="${BAND:-bg}"     # bg = 2.4GHz (brcmfmac safe)
+BAND="$(ini_get ap band)";          BAND="${BAND:-bg}"     # bg = 2.4GHz
 CHAN="$(ini_get ap channel)";       CHAN="${CHAN:-6}"
 
 # Is wlan0 currently associated to a *real* network (i.e. not idle, not our AP)?
@@ -51,22 +57,23 @@ on_network() {
   [ -n "$con" ] && [ "$con" != "--" ] && [ "$con" != "$AP_CON" ]
 }
 
-# Create / refresh the NetworkManager AP profile from config.ini.
+# Create / refresh the NetworkManager AP profile from config.ini. Forces plain
+# WPA2-PSK (RSN/CCMP) with PMF disabled: NM otherwise also advertises
+# WPA-PSK-SHA256, which brcmfmac's AP and some phones choke on, so the client
+# fails to associate.
 ensure_profile() {
-  if nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$AP_CON"; then
-    nmcli connection modify "$AP_CON" \
-      802-11-wireless.ssid "$SSID" \
-      802-11-wireless.band "$BAND" 802-11-wireless.channel "$CHAN" \
-      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASS" >/dev/null || return 1
-  else
+  if ! nmcli -t -f NAME connection show 2>/dev/null | grep -qx "$AP_CON"; then
     nmcli connection add type wifi ifname "$AP_IF" con-name "$AP_CON" \
       autoconnect no ssid "$SSID" >/dev/null || return 1
-    nmcli connection modify "$AP_CON" \
-      802-11-wireless.mode ap \
-      802-11-wireless.band "$BAND" 802-11-wireless.channel "$CHAN" \
-      ipv4.method shared ipv6.method ignore \
-      wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASS" >/dev/null || return 1
   fi
+  nmcli connection modify "$AP_CON" \
+    connection.interface-name "$AP_IF" \
+    802-11-wireless.mode ap 802-11-wireless.ssid "$SSID" \
+    802-11-wireless.band "$BAND" 802-11-wireless.channel "$CHAN" \
+    ipv4.method shared ipv6.method ignore \
+    wifi-sec.key-mgmt wpa-psk wifi-sec.psk "$PASS" \
+    wifi-sec.proto rsn wifi-sec.pairwise ccmp wifi-sec.group ccmp wifi-sec.pmf 1 \
+    >/dev/null || return 1
 }
 
 up() {
@@ -106,10 +113,47 @@ auto() {
   fi
 }
 
+# True if phy $1 lists "AP" among its supported interface modes.
+ap_capable() {  # $1 = phy name
+  iw phy "$1" info 2>/dev/null | awk '
+    /Supported interface modes:/ {m=1; next}
+    m && /^[[:space:]]+\*/ { if ($2 == "AP") found=1; next }
+    m {m=0}
+    END {exit !found}'
+}
+
+# List radios that can host the hotspot, one per physical card, tab-separated:
+#   <iface>\t<driver>\t<free|busy>
+# busy = the radio is attached to a real network (its own uplink) and claiming
+# it would drop that connection. The dashboard populates its adapter dropdown
+# from this. (A radio Kismet is capturing on shows as free -- starting the AP on
+# it will simply fail, with nmcli saying so.)
+adapters() {
+  local dev name phy drv con
+  declare -A seen=()
+  for dev in /sys/class/net/*; do
+    name=${dev##*/}
+    [ -e "$dev/phy80211" ] || continue
+    case "$name" in *mon) continue ;; esac          # skip Kismet's monitor ifaces
+    phy=$(cat "$dev/phy80211/name" 2>/dev/null)
+    [ -n "${seen[$phy]:-}" ] && continue
+    ap_capable "$phy" || continue
+    seen[$phy]=1
+    drv=$(basename "$(readlink -f "$dev/device/driver" 2>/dev/null)" 2>/dev/null)
+    con=$(nmcli -t -f GENERAL.CONNECTION device show "$name" 2>/dev/null | cut -d: -f2-)
+    if [ -n "$con" ] && [ "$con" != "--" ] && [ "$con" != "$AP_CON" ]; then
+      printf '%s\t%s\tbusy\n' "$name" "${drv:-?}"
+    else
+      printf '%s\t%s\tfree\n' "$name" "${drv:-?}"
+    fi
+  done
+}
+
 case "${1:-auto}" in
-  auto)   auto ;;
-  up)     up ;;
-  down)   down ;;
-  status) nmcli device show "$AP_IF" 2>/dev/null | sed -n '1,10p' ;;
-  *) echo "usage: ${0##*/} {auto|up|down|status}" >&2; exit 2 ;;
+  auto)     auto ;;
+  up)       up ;;
+  down)     down ;;
+  adapters) adapters ;;
+  status)   nmcli device show "$AP_IF" 2>/dev/null | sed -n '1,10p' ;;
+  *) echo "usage: ${0##*/} {auto|up|down|adapters|status}" >&2; exit 2 ;;
 esac

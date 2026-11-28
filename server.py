@@ -444,14 +444,15 @@ def ap_summary(force=False):
     if not force and _ap_cache["st"] is not None and time.time() - _ap_cache["t"] < 5:
         return _ap_cache["st"]
     pw = _site_opt("ap", "password")
+    iface = _site_opt("ap", "iface") or "wlan0"
     st = {"on": False, "ssid": _site_opt("ap", "ssid") or "Wardrive",
-          "ip": "", "configured": bool(pw and len(pw) >= 8)}
+          "ip": "", "iface": iface, "configured": bool(pw and len(pw) >= 8)}
     try:
         active = subprocess.run(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"],
                                 capture_output=True, text=True, timeout=4).stdout.splitlines()
         st["on"] = "wardrive-ap" in active
         if st["on"]:
-            out = subprocess.run(["nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show", "wlan0"],
+            out = subprocess.run(["nmcli", "-t", "-f", "IP4.ADDRESS", "device", "show", iface],
                                  capture_output=True, text=True, timeout=4).stdout
             for line in out.splitlines():
                 if line.startswith("IP4.ADDRESS"):
@@ -464,12 +465,16 @@ def ap_summary(force=False):
 
 
 def ap_set(action):
-    """Run `wifi-ap.sh up|down`. Returns (ok, last_message)."""
+    """Run `wifi-ap.sh up|down` on the configured adapter. Returns (ok, last_message)."""
     if action not in ("up", "down"):
         return False, "bad action"
+    env = dict(os.environ)
+    iface = _site_opt("ap", "iface")
+    if iface:
+        env["AP_IFACE"] = iface  # pass the pick explicitly, no reparse race
     with _ap_lock:
         try:
-            r = subprocess.run([_ap_script(), action],
+            r = subprocess.run([_ap_script(), action], env=env,
                                capture_output=True, text=True, timeout=60)
         except subprocess.TimeoutExpired:
             _ap_cache["st"] = None
@@ -479,6 +484,38 @@ def ap_set(action):
     _ap_cache["st"] = None  # next read re-checks nmcli
     lines = (r.stderr or r.stdout or "").strip().splitlines()
     return r.returncode == 0, (lines[-1].removeprefix("[ap] ") if lines else "")
+
+
+def ap_candidates():
+    """Radios that can host the hotspot, via `wifi-ap.sh adapters`.
+    Returns [{iface, driver, busy}], busy = on its own uplink right now."""
+    try:
+        r = subprocess.run([_ap_script(), "adapters"],
+                           capture_output=True, text=True, timeout=8)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    out = []
+    for line in r.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and parts[0]:
+            out.append({"iface": parts[0], "driver": parts[1], "busy": parts[2] == "busy"})
+    return out
+
+
+def ap_select(iface):
+    """Persist the chosen hotspot adapter to config.ini [ap] iface. Validated
+    against the AP-capable adapters actually present. Returns (ok, message)."""
+    iface = (iface or "").strip()
+    if not iface:
+        return False, "no adapter given"
+    if iface not in {a["iface"] for a in ap_candidates()}:
+        return False, f"{iface} is not an available AP-capable adapter"
+    save_site_config("ap", {"iface": iface})
+    if not cfg.has_section("ap"):
+        cfg.add_section("ap")
+    cfg.set("ap", "iface", iface)  # keep the in-memory config in step
+    _ap_cache["st"] = None
+    return True, iface
 
 
 
@@ -1434,6 +1471,12 @@ class Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             action = body.get("action")
+            if action == "select":
+                ok, msg = ap_select(body.get("iface"))
+                self._send(200 if ok else 400, json.dumps({
+                    "ok": ok, "error": None if ok else msg, "msg": msg,
+                    "ap": ap_summary(force=True)}))
+                return
             if action == "toggle":
                 action = "down" if ap_summary(force=True)["on"] else "up"
             elif action == "on":
@@ -1488,6 +1531,13 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
         elif self.path.startswith("/vendor/"):
             self._send_vendor()
+        elif self.path == "/api/ap/adapters":
+            if not self._is_local():  # choosing wlan radios: this laptop only
+                self._send(403, json.dumps({"error": "local only"}))
+                return
+            self._send(200, json.dumps({
+                "adapters": ap_candidates(),
+                "current": _site_opt("ap", "iface") or "wlan0"}))
         elif self.path.startswith("/api/tiles"):
             self._send(200, json.dumps(TILES.stats()))
         elif self.path.startswith("/api/stats"):

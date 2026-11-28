@@ -8,6 +8,10 @@ set -u
 
 PROJECT="$HOME/Projects/wardrive-display"
 PORT="${LISTEN_PORT:-8008}"
+# Radio reserved for the field hotspot (config.ini [ap] iface, default wlan0) --
+# kept out of Kismet so capture and the AP don't fight over it.
+AP_IFACE=$(awk -F= '/^\[ap\]/{a=1;next} /^\[/{a=0} a&&/^[[:space:]]*iface[[:space:]]*=/{v=$2; sub(/[;#].*/,"",v); gsub(/[[:space:]]/,"",v); print v; exit}' "$PROJECT/config.ini" 2>/dev/null)
+AP_IFACE="${AP_IFACE:-wlan0}"
 URL="http://localhost:$PORT"
 
 # --- Capture settings ----------------------------------------------------------
@@ -53,6 +57,7 @@ detect_adapters() {
     name=${pick[$phy]}
     if excluded "$name"; then echo "    - $name: excluded in launcher" >&2; continue; fi
     if [ "$name" = "$route_if" ]; then echo "    - $name: skipped (your internet connection)" >&2; continue; fi
+    if [ "$name" = "$AP_IFACE" ]; then echo "    - $name: skipped (reserved for the field hotspot)" >&2; continue; fi
     if ! monitor_capable "$phy"; then echo "    - $name: skipped (no monitor mode)" >&2; continue; fi
     echo "    + $name: WiFi" >&2
     printf '%s\n' "$name"
@@ -84,12 +89,11 @@ else
   echo "[*] Display already running on $URL"
 fi
 
-# 1b) Field hotspot. If wlan0 is NOT attached to a WiFi network, turn it into a
-#     WPA2 access point (name/password from config.ini's [ap] section) so a
-#     phone can reach the dashboard while driving. If wlan0 already has a
-#     network (e.g. home WiFi), this is a no-op and your internet is untouched.
-#     Torn down again by cleanup() when this window closes.
-LISTEN_PORT="$PORT" "$PROJECT/bin/wifi-ap.sh" auto || true
+# 1b) Field hotspot is NOT started automatically. Turn it on from the dashboard's
+#     "📶 AP" button when you want a phone to reach the display while driving, and
+#     pick which adapter hosts it from the dropdown beside that button (persists to
+#     config.ini's [ap] iface). cleanup() still tears it down when this window
+#     closes, in case it was left running.
 
 # 2) Open the dashboard in the browser once it responds.
 (

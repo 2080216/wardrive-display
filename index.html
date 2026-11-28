@@ -84,6 +84,8 @@
   .ctl.ap[aria-pressed=true]{color:var(--wifi);border-color:color-mix(in srgb,var(--wifi) 55%,var(--edge));
         background:color-mix(in srgb,var(--wifi) 15%,transparent)}
   .ctl.ap[aria-pressed=true]:hover{border-color:var(--wifi)}
+  .ctl.apiface{padding:4px 6px;max-width:150px;font-size:12px}
+  .ctl.apiface option[data-busy=1]{color:var(--dim)}
   .ctl[disabled]{opacity:.35;cursor:not-allowed}
   .ctl[disabled]:hover{border-color:color-mix(in srgb,currentColor 45%,var(--edge))}
   .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
@@ -605,7 +607,8 @@
       <h1>Wardrive</h1><span class="sub" id="livetag">LIVE</span>
     </div>
     <div class="controls">
-      <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="wlan0 field hotspot">📶 AP</button>
+      <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="field hotspot">📶 AP</button>
+      <select id="apiface" class="ctl apiface" title="Which adapter hosts the hotspot" hidden></select>
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
       <button id="engbtn" class="ctl" aria-haspopup="dialog" hidden>Engagement</button>
@@ -890,8 +893,9 @@ function setRemoteUI(remote){
   }
 }
 
-// wlan0 field hotspot toggle. Only usable on the laptop itself (like Pause/Stop)
-// and only when an [ap] password is configured.
+// Field hotspot toggle + adapter picker. Only usable on the laptop itself (like
+// Pause/Stop) and only when an [ap] password is configured.
+let apSelCurrent = "", apSelLoaded = false;
 function setApUI(ap){
   if(!ap) return;
   const b = $("apbtn");
@@ -901,14 +905,48 @@ function setApUI(ap){
   b.textContent = ap.on ? "📶 AP on" : "📶 AP off";
   b.title = remoteUI ? "Only works on the wardrive laptop"
           : !ap.configured ? "Set an [ap] password (≥8 chars) in config.ini to use the hotspot"
-          : ap.on ? `Hotspot “${ap.ssid}” is broadcasting${ap.ip ? " · " + ap.ip : ""} — click to turn off`
-                  : `Turn on the wlan0 hotspot “${ap.ssid}” — disconnects wlan0 from any WiFi`;
+          : ap.on ? `Hotspot “${ap.ssid}” is broadcasting${ap.ip ? " · " + ap.ip : ""} on ${ap.iface} — click to turn off`
+                  : `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — disconnects that adapter from any WiFi`;
+  // Adapter dropdown: shown only on the laptop with a configured hotspot, and
+  // locked while broadcasting (can't move the radio out from under clients).
+  const sel = $("apiface"), show = !remoteUI && ap.configured;
+  sel.hidden = !show;
+  sel.disabled = !show || ap.on;
+  if(ap.iface) apSelCurrent = ap.iface;
+  if(show){ if(!apSelLoaded) loadApAdapters(); else markApCurrent(); }
 }
+async function loadApAdapters(){
+  apSelLoaded = true;
+  let data = {};
+  try{ data = await (await fetch("/api/ap/adapters",{cache:"no-store"})).json(); }
+  catch(e){ apSelLoaded = false; return; }
+  if(data.current && !apSelCurrent) apSelCurrent = data.current;
+  const list = data.adapters || [];
+  $("apiface").innerHTML = list.length
+    ? list.map(a => `<option value="${esc(a.iface)}" data-busy="${a.busy?1:0}">${esc(a.iface)} · ${esc(a.driver)}${a.busy?" (in use)":""}</option>`).join("")
+    : `<option value="">no AP-capable adapter</option>`;
+  markApCurrent();
+}
+function markApCurrent(){
+  const sel = $("apiface");
+  if(apSelCurrent && [...sel.options].some(o => o.value === apSelCurrent)) sel.value = apSelCurrent;
+}
+// Refresh the list (busy states drift) whenever the user opens it.
+$("apiface").addEventListener("mousedown", () => { if(!$("apiface").disabled) loadApAdapters(); });
+$("apiface").onchange = async () => {
+  const sel = $("apiface"), iface = sel.value;
+  if(!iface) return;
+  sel.disabled = true;
+  let res = {};
+  try{ res = await (await fetch("/api/ap",{method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"select", iface})})).json(); }catch(e){}
+  if(res.ap){ apSelCurrent = res.ap.iface; setApUI(res.ap); } else sel.disabled = false;
+  if(res.ok === false && res.error) $("errbox").textContent = res.error;
+};
 $("apbtn").onclick = async () => {
   const b = $("apbtn");
   if(b.disabled) return;
   const turningOn = b.dataset.on !== "1";
-  if(turningOn && !confirm("Start the wlan0 hotspot?\n\nIf wlan0 is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.")) return;
+  if(turningOn && !confirm(`Start the hotspot on ${apSelCurrent || "the selected adapter"}?\n\nIf that adapter is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
   b.disabled = true;
   const prev = b.textContent;
   b.textContent = turningOn ? "📶 …" : "📶 …";
