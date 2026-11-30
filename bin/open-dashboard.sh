@@ -12,6 +12,15 @@
 URL="${1:-http://localhost:${LISTEN_PORT:-8008}}"
 PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/wardrive-display/app-window"
 
+# WSL2: open in Windows (Edge app window if present, else the default browser).
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  EDGE="/mnt/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+  if [ "${WARDRIVE_APP:-1}" != "0" ] && [ -x "$EDGE" ]; then
+    cd /mnt/c && exec "$EDGE" --app="$URL" --window-size=1280,860 >/dev/null 2>&1
+  fi
+  cd /mnt/c && exec explorer.exe "$URL" >/dev/null 2>&1
+fi
+
 if [ "${WARDRIVE_APP:-1}" != "0" ]; then
   for b in "${WARDRIVE_BROWSER:-}" chromium chromium-browser google-chrome google-chrome-stable \
            brave-browser brave microsoft-edge microsoft-edge-stable vivaldi vivaldi-stable; do
