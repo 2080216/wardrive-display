@@ -126,6 +126,32 @@ sudo setcap cap_net_admin,cap_net_raw+eip /usr/bin/kismet_cap_linux_wifi
 
 Then drop the `sudo` from `KISMET_ARGS`'s `kismet` call in the script.
 
+## Windows / WSL2 desktop icon
+
+Under WSL2, USB WiFi adapters live on the Windows side and are handed to Linux
+with [usbipd-win](https://github.com/dorssel/usbipd-win). WSL drops those
+attachments every time it restarts, so the launcher re-attaches them itself
+(`bin/wsl-usb-attach.sh`, a no-op on real Linux). It attaches every adapter
+that is **bound** (`usbipd list` shows `Shared`) and not attached yet.
+
+One time, in an **admin** Windows prompt, bind each capture adapter:
+
+```
+usbipd list
+usbipd bind --busid <BUSID>
+```
+
+Then, from inside WSL, put the icon on the Windows desktop:
+
+```bash
+deploy/install-windows-shortcut.sh
+```
+
+Double-clicking **Wardrive** opens Windows Terminal, starts the distro,
+attaches the adapters, starts the display, opens the dashboard in your
+Windows browser, and runs Kismet. The capture adapters need a WSL kernel that
+includes their drivers; the stock Microsoft kernel has no USB WiFi drivers.
+
 ## Running Kismet as your user (recommended)
 
 Running Kismet un-privileged means its logs are owned by you (deletable) and

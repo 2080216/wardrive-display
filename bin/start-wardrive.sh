@@ -66,6 +66,8 @@ else
   # Remove near-empty logs (< 500 bytes: header + at most one row) from aborted runs.
   echo "[*] Deleting near-empty logs (under 500 bytes) in $WARDIR ..."
   python3 "$PROJECT/bin/clean-logs.py" "$WARDIR" --max-bytes 500
+  # WSL2: pull bound USB adapters over from Windows (no-op elsewhere).
+  "$PROJECT/bin/wsl-usb-attach.sh"
   # Kismet runs under bin/kismet-supervise.py, which re-picks adapters at every
   # (re)start by stable id (WiFi MAC / Bluetooth USB port), hot-adds adapters
   # plugged in or recovered mid-drive, and after a Kismet crash quarantines the
