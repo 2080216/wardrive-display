@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # WSL2: put a "Wardrive" icon on the Windows desktop. Double-clicking it opens
 # Windows Terminal, starts this WSL distro, attaches bound USB WiFi adapters
-# (bin/wsl-usb-attach.sh), and runs the normal launcher (bin/start-wardrive.sh):
+# (bin/wsl-usb-attach.sh), and runs the normal launcher (bin/start-wardrive.sh,
+# via bin/wardrive-windows.sh):
 # display server + dashboard in your Windows browser + Kismet.
 #
 # Run once from inside WSL:   deploy/install-windows-shortcut.sh
@@ -12,17 +13,17 @@ grep -qi microsoft /proc/version 2>/dev/null || { echo "Not running under WSL." 
 
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DISTRO="${WSL_DISTRO_NAME:?WSL_DISTRO_NAME not set}"
-LAUNCH="$PROJECT/bin/start-wardrive.sh"
+LAUNCH="$PROJECT/bin/wardrive-windows.sh"   # no args: Windows mangles bash quoting
 
 cd /mnt/c   # keep Windows tools off a \\wsl$ cwd
 
 # Prefer Windows Terminal; fall back to the classic console via wsl.exe.
 if powershell.exe -NoProfile -Command "if (Get-Command wt.exe -ErrorAction SilentlyContinue) {exit 0} else {exit 1}" >/dev/null 2>&1; then
   TARGET='%LOCALAPPDATA%\Microsoft\WindowsApps\wt.exe'
-  ARGS="--title Wardrive wsl.exe -d $DISTRO -- bash -lc '$LAUNCH || true && read -rp \"Wardrive stopped. Press Enter to close.\"'"
+  ARGS="--title Wardrive wsl.exe -d $DISTRO -- $LAUNCH"
 else
   TARGET='%SystemRoot%\System32\wsl.exe'
-  ARGS="-d $DISTRO -- bash -lc '$LAUNCH || true && read -rp \"Wardrive stopped. Press Enter to close.\"'"
+  ARGS="-d $DISTRO -- $LAUNCH"
 fi
 
 # Pass the values through the environment so no quoting survives into PowerShell.
