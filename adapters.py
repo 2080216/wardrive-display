@@ -326,3 +326,98 @@ def set_active(name, on, kismet_get, kismet_post):
     uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
     kismet_post(f"/datasource/by-uuid/{uuid}/close_source.cmd", {})
     return True, f"{name} closed"
+
+
+# ---------------------------------------------------------------------------
+# Capture picking (used by bin/kismet-supervise.py at every Kismet start and by
+# its hot-plug watcher). Adapters are identified by a stable id -- the WiFi
+# card's MAC, or the Bluetooth radio's USB port -- because interface names
+# (wlan2, hci1...) shuffle when dongles are re-plugged or the box reboots.
+# ---------------------------------------------------------------------------
+
+def adapter_id(name):
+    """Stable identity for an interface: 'mac:9c:ef:..' for WiFi, 'usb:1-2.4.2.3'
+    (or 'bus:serial0' for built-in radios) for Bluetooth. '' if unknown."""
+    if name.startswith("hci"):
+        dev = os.path.realpath(f"/sys/class/bluetooth/{name}/device")
+        if not os.path.exists(dev):
+            return ""
+        parent = os.path.basename(os.path.dirname(dev))
+        m = re.match(r"\d+-[\d.]+", parent) or re.match(r"\d+-[\d.]+", os.path.basename(dev))
+        return f"usb:{m.group(0)}" if m else f"bus:{parent}"
+    mac = _read(f"/sys/class/net/{name}/address").lower()
+    return f"mac:{mac}" if mac else ""
+
+
+def _default_route_iface():
+    try:
+        out = subprocess.run(["ip", "-o", "route", "show", "default"], capture_output=True,
+                             text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    m = re.search(r"\bdev (\S+)", out)
+    return m.group(1) if m else ""
+
+
+def _matches(name, aid, driver, entries):
+    """True if any entry names this adapter by interface name, MAC, USB port or driver."""
+    for e in entries:
+        e = e.strip().lower()
+        if not e:
+            continue
+        if e in (name.lower(), aid, driver.lower()) or aid.endswith(":" + e):
+            return True
+    return False
+
+
+def pick_capture(exclude=(), ap_iface="", skip_ids=()):
+    """Adapters Kismet should capture on right now.
+
+    Returns (picked, skipped): picked is [{"name", "kind", "id", "driver"}],
+    skipped is [(name, reason)]. One interface per WiFi card (the normal one,
+    not the leftover *mon Kismet reuses), skipping the internet connection,
+    the field-hotspot radio, cards without monitor mode, anything in `exclude`
+    (interface names, MACs, USB ports or driver names) and quarantined ids.
+    """
+    picked, skipped = [], []
+    route_if = _default_route_iface()
+    by_phy = {}
+    for n in sorted(os.listdir("/sys/class/net")):
+        base = f"/sys/class/net/{n}"
+        if not os.path.exists(f"{base}/phy80211"):
+            continue
+        phy = _read(f"{base}/phy80211/name")
+        cur = by_phy.get(phy)
+        # Prefer the managed interface over a monitor (*mon, type 803) one.
+        if cur is None or (_read(f"/sys/class/net/{cur}/type") == "803"
+                           and _read(f"{base}/type") != "803"):
+            by_phy[phy] = n
+    for phy, n in sorted(by_phy.items(), key=lambda kv: kv[1]):
+        aid = adapter_id(n)
+        drv = _link_name(f"/sys/class/net/{n}/device/driver")
+        if n == route_if:
+            skipped.append((n, "your internet connection"))
+        elif ap_iface and n == ap_iface:
+            skipped.append((n, "reserved for the field hotspot"))
+        elif _matches(n, aid, drv, exclude):
+            skipped.append((n, f"excluded ({drv or 'by name'})"))
+        elif aid in skip_ids:
+            skipped.append((n, "quarantined after a crash"))
+        elif _monitor_capable(phy) is False:
+            skipped.append((n, "no monitor mode"))
+        else:
+            picked.append({"name": n, "kind": "wifi", "id": aid, "driver": drv})
+    bt = "/sys/class/bluetooth"
+    for n in sorted(os.listdir(bt)) if os.path.isdir(bt) else []:
+        if not re.fullmatch(r"hci\d+", n):
+            continue
+        aid = adapter_id(n)
+        drv = (_link_name(f"{bt}/{n}/device/driver")
+               or _link_name(f"{bt}/{n}/device/../driver"))
+        if _matches(n, aid, drv, exclude):
+            skipped.append((n, f"excluded ({drv or 'by name'})"))
+        elif aid in skip_ids:
+            skipped.append((n, "quarantined after a crash"))
+        else:
+            picked.append({"name": n, "kind": "bluetooth", "id": aid, "driver": drv})
+    return picked, skipped

@@ -45,12 +45,35 @@ to `state.json` so it survives a restart mid-drive).
 ## One-click desktop launcher
 
 `bin/start-wardrive.sh` starts the display, opens the dashboard in your browser,
-and launches Kismet in wardrive mode with **whatever adapters are plugged in**:
-every WiFi card that supports monitor mode and every Bluetooth adapter (`hciN`).
-It skips the WiFi interface carrying your internet connection and cards without
-monitor mode, and prints what it picked. To leave an adapter out, add it to
-`EXCLUDE=(...)` near the top of the script. If nothing usable is plugged in,
-Kismet still starts and you can switch adapters on later from the dashboard.
+and launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keeps
+capture going on **whatever adapters are plugged in and working**:
+
+- **Picks adapters at every Kismet (re)start**: every WiFi card that supports
+  monitor mode and every Bluetooth adapter (`hciN`), skipping the interface
+  carrying your internet connection and the field-hotspot radio (`[ap] iface`).
+  Adapters are tracked by stable id (WiFi MAC, Bluetooth USB port), so interface
+  names shuffling after a re-plug or reboot don't matter.
+- **Hot-adds** an adapter plugged in (or re-enumerated) mid-drive once it has
+  settled for ~20 s.
+- **Recovers from Kismet crashes.** Kismet 2026.10 segfaults when a capture
+  helper dies. The supervisor reads the console log for the source that errored
+  just before the crash, sits that adapter out for 10 min (doubling on repeat
+  crashes, max 60), and restarts Kismet on the rest; the adapter rejoins on its
+  own afterwards. An adapter that won't start after 3 hot-add attempts is sat
+  out too. Quarantine state is in `quarantine.json`.
+- The dashboard's WiFi / Bluetooth counts are kept by the display (deduped by
+  MAC), so they carry across a Kismet restart instead of dropping to zero.
+
+Kismet's console, plus `[supervise]` lines for every start, crash, quarantine
+and hot-add, is appended to `~/WARDRIVES/kismet-console.log`. To leave adapters
+out permanently, list interface names, MACs, USB ports or driver names in
+`config.ini`:
+
+```ini
+[capture]
+exclude = rtw88_8822bu, hci_uart_bcm
+quarantine_minutes = 10
+```
 
 Install the KDE icon (app menu + desktop):
 

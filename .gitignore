@@ -11,3 +11,5 @@ engagements/
 whitelist.json
 whitelist.json.tmp
 .server.log
+quarantine.json
+quarantine.json.tmp

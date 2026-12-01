@@ -1119,6 +1119,47 @@ def _count_phys(phys):
     return wifi, ble, bt, other
 
 
+# Drive tally: the unique devices seen this drive, kept by the display rather
+# than read from Kismet's own totals. Kismet's counts live in its memory, so a
+# Kismet crash + supervisor restart (see bin/start-wardrive.sh) used to zero the
+# WiFi / Bluetooth tiles mid-drive. Each poll pulls only the devices Kismet has
+# updated since the previous poll (a cheap, MAC-only query) and adds them to
+# these sets, which survive Kismet restarts. Deduped by MAC, so a device heard
+# again after a restart isn't counted twice.
+_TALLY_VIEWS = {
+    "ap": "phydot11_accesspoints",   # WiFi networks
+    "wifi": "phy-IEEE802.11",        # every 802.11 radio
+    "bt": "phy-Bluetooth",
+    "ble": "phy-BTLE",
+}
+_tally = {k: set() for k in _TALLY_VIEWS}
+_tally_since = 0  # unix ts; 0 = fetch everything Kismet has (first poll)
+
+
+def tally_update():
+    """Add devices Kismet updated since the last call to the drive tally.
+    Returns the counts, or raises RuntimeError if Kismet can't be read (the
+    tally is then left as it was and the window retried next poll)."""
+    global _tally_since
+    started = int(time.time())
+    fresh = {}
+    for key, view in _TALLY_VIEWS.items():
+        try:
+            rows = json.loads(kismet_post(
+                f"/devices/views/{view}/last-time/{_tally_since}/devices.json",
+                {"fields": [["kismet.device.base.macaddr", "mac"]]}, timeout=8) or "[]")
+        except RuntimeError as e:
+            if "not reachable" in str(e) or "connection lost" in str(e) or "busy" in str(e):
+                raise
+            rows = []  # view absent (e.g. no BTLE source) -- not an error
+        fresh[key] = {r["mac"] for r in rows if isinstance(r, dict) and r.get("mac")}
+    for key, macs in fresh.items():
+        _tally[key] |= macs
+    # Small overlap so a device updated right at the boundary isn't missed.
+    _tally_since = started - 3
+    return {k: len(v) for k, v in _tally.items()}
+
+
 def bearing(a, b):
     """Compass heading in degrees (0 = N) from point a to point b, each [lat, lon]."""
     lat1, lon1, lat2, lon2 = map(math.radians, (a[0], a[1], b[0], b[1]))
@@ -1164,21 +1205,14 @@ def poll_loop():
             phys = kismet_get("/phy/all_phys.json")
             if isinstance(phys, dict):
                 phys = phys.get("phys", []) or list(phys.values())
-            wifi_radios, ble, bt, other = _count_phys(phys)
+            other = _count_phys(phys)[3]
 
             # WiFi "networks found" = access points only (deduped), not every
-            # client/randomized-MAC radio. Kismet tracks this in a device view.
-            networks = None
-            try:
-                views = kismet_get("/devices/views/all_views.json")
-                for v in views:
-                    if v.get("kismet.devices.view.id") == "phydot11_accesspoints":
-                        networks = int(v.get("kismet.devices.view.size", 0))
-                        break
-            except Exception:
-                networks = None
-            if networks is None:
-                networks = wifi_radios  # fallback if the view isn't available
+            # client/randomized-MAC radio. Counts come from the drive tally so
+            # they carry across a Kismet restart instead of dropping to zero.
+            counts = tally_update()
+            networks, wifi_radios = counts["ap"], counts["wifi"]
+            ble, bt = counts["ble"], counts["bt"]
 
             loc = kismet_get("/gps/location.json")
             fix = int(loc.get("kismet.common.location.fix", 0) or 0)

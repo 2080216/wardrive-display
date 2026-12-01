@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Run Kismet for a wardrive and keep it capturing on whatever adapters work.
+
+Started by bin/start-wardrive.sh from the wardrive log directory (Kismet writes
+its logs into the cwd). It:
+
+  * picks capture adapters fresh at EVERY Kismet start (adapters.pick_capture),
+    by stable id (WiFi MAC / Bluetooth USB port) -- not the names seen at launch;
+  * watches while Kismet runs: an adapter that is plugged in, re-enumerates
+    under a new name, or comes out of quarantine is added to the running
+    Kismet once it has been present for two scans in a row (lets USB settle);
+  * on a Kismet crash (Kismet 2026.10 segfaults when a capture helper dies),
+    reads the console log for the source(s) that errored just before, sets
+    those adapters aside for a while (longer each time they repeat), then
+    restarts Kismet on the rest. Quarantined adapters come back automatically.
+
+Kismet's console output goes to the terminal and to kismet-console.log, with
+[supervise] lines marking every start, crash, quarantine and hot-add.
+
+A clean exit (Stop button -> SIGTERM, Ctrl-C, or Kismet exiting normally)
+stops for good; only crash signals restart.
+"""
+
+import base64
+import configparser
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, HERE)
+import adapters  # noqa: E402
+
+cfg = configparser.ConfigParser(interpolation=None)
+cfg.read(os.path.join(HERE, "config.ini"))
+
+
+def opt(section, key, default=""):
+    env = os.environ.get(f"{section}_{key}".upper()) or (
+        os.environ.get(key.upper()) if section == "kismet" else None)
+    if env is not None:
+        return env.strip()
+    return cfg.get(section, key).strip() if cfg.has_option(section, key) else default
+
+
+def opt_list(section, key, default):
+    raw = opt(section, key, default)
+    return [x.strip() for x in re.split(r"[,\s]+", raw) if x.strip()]
+
+
+KISMET_URL = opt("kismet", "kismet_url", "http://localhost:2501").rstrip("/")
+AUTH = "Basic " + base64.b64encode(
+    f"{opt('kismet', 'kismet_user')}:{opt('kismet', 'kismet_pass')}".encode()).decode()
+# Adapters never handed to Kismet: interface names, MACs, USB ports or drivers.
+#   rtw88_8822bu  Realtek 8822BU USB: trips a driver WARN on channel set and its
+#                 helper dies -> Kismet crash (2026-11-28).
+#   hci_uart_bcm  the built-in serial Bluetooth.
+EXCLUDE = opt_list("capture", "exclude", "rtw88_8822bu, hci_uart_bcm")
+AP_IFACE = opt("ap", "iface", "wlan0")
+QUARANTINE_MIN = float(opt("capture", "quarantine_minutes", "10"))
+QUARANTINE_MAX_MIN = 60
+WATCH_SECONDS = 10
+ADD_RETRY_SECONDS = 120   # wait between hot-add attempts on one adapter
+ADD_ATTEMPTS = 3          # then quarantine it instead of retrying forever
+CRASH_SIGNALS = {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE}
+
+LOG_PATH = os.path.abspath("kismet-console.log")
+QFILE = os.path.join(HERE, "quarantine.json")
+_log_lock = threading.Lock()
+
+
+def say(msg):
+    line = f"[supervise {time.strftime('%H:%M:%S')}] {msg}"
+    with _log_lock:
+        print(line, flush=True)
+        with open(LOG_PATH, "a") as fh:
+            fh.write(line + "\n")
+
+
+# --- quarantine: {adapter_id: {"until": ts, "strikes": n, "name": last name}} ---
+
+def q_load():
+    try:
+        with open(QFILE) as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def q_save(q):
+    tmp = QFILE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(q, fh, indent=1)
+    os.replace(tmp, QFILE)
+
+
+def q_active(q):
+    now = time.time()
+    return {aid for aid, e in q.items() if e.get("until", 0) > now}
+
+
+def q_add(q, aid, name, why):
+    e = q.get(aid, {"strikes": 0})
+    e["strikes"] = e.get("strikes", 0) + 1
+    minutes = min(QUARANTINE_MIN * 2 ** (e["strikes"] - 1), QUARANTINE_MAX_MIN)
+    e.update(until=time.time() + minutes * 60, name=name, why=why)
+    q[aid] = e
+    say(f"quarantined {name} ({aid}) for {minutes:g} min -- {why} (strike {e['strikes']})")
+
+
+# --- Kismet REST (only what the watcher needs) ----------------------------------
+
+def k_req(path, payload=None, timeout=5):
+    data = None
+    if payload is not None:
+        data = urllib.parse.urlencode({"json": json.dumps(payload)}).encode()
+    req = urllib.request.Request(KISMET_URL + path, data=data)
+    req.add_header("Authorization", AUTH)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read().decode(errors="replace")
+
+
+def kismet_source_ifaces():
+    """Interface names Kismet already has a source for (running or retrying)."""
+    rows = json.loads(k_req("/datasource/all_sources.json") or "[]")
+    names = set()
+    for s in rows:
+        for k in ("kismet.datasource.interface", "kismet.datasource.capture_interface",
+                  "kismet.datasource.name"):
+            if s.get(k):
+                names.add(s[k])
+    return names
+
+
+# --- crash forensics -------------------------------------------------------------
+
+_ERR = re.compile(r"Data source '([^'/]+?)(?: / [^']*)?'.*?(encountered an error|failed to launch|closed)(.*)")
+
+
+def culprits(log_lines):
+    """Source names that errored in this run's log, most recent last."""
+    # Kismet wraps long lines with a 6-space indent; rejoin them first.
+    joined = []
+    for ln in log_lines:
+        if ln.startswith("      ") and joined:
+            joined[-1] += " " + ln.strip()
+        else:
+            joined.append(ln.rstrip("\n"))
+    hits = []
+    for ln in joined:
+        m = _ERR.search(ln)
+        if m and "closed cleanly" not in ln:
+            hits.append((m.group(1).strip(), (m.group(2) + m.group(3)).strip()[:160]))
+    return hits
+
+
+# --- main loop ------------------------------------------------------------------
+
+stop = False
+
+
+def on_signal(signum, _frame):
+    global stop
+    stop = True  # Kismet gets the same signal from the terminal / pkill
+
+
+def watcher(proc, run_ids, pending):
+    """While Kismet runs: hot-add adapters that appear or leave quarantine."""
+    tries = {}  # adapter id -> [attempts, last attempt ts]; adds that didn't take
+    time.sleep(20)  # let Kismet bring its startup sources up first
+    while proc.poll() is None and not stop:
+        try:
+            picked, _ = adapters.pick_capture(EXCLUDE, AP_IFACE, q_active(q_load()))
+            have = kismet_source_ifaces()
+            seen_now = set()
+            for a in picked:
+                if a["name"] in have or a["name"] + "mon" in have:
+                    run_ids[a["id"]] = a["name"]
+                    tries.pop(a["id"], None)
+                    continue
+                seen_now.add(a["id"])
+                if a["id"] not in pending:
+                    continue  # wait until present two scans running: USB has settled
+                n, last = tries.get(a["id"], (0, 0))
+                if n >= ADD_ATTEMPTS:
+                    # Every failed launch is a dying helper -- the thing that
+                    # crashes Kismet. Stop poking it; quarantine and move on.
+                    q = q_load()
+                    q_add(q, a["id"], a["name"], f"would not start after {n} hot-add attempts")
+                    q_save(q)
+                    tries.pop(a["id"], None)
+                    continue
+                if time.time() - last < ADD_RETRY_SECONDS:
+                    continue
+                tries[a["id"]] = [n + 1, time.time()]
+                say(f"adding {a['name']} ({a['kind']}, {a['id']}) to the running Kismet"
+                    + (f" (attempt {n + 1})" if n else ""))
+                k_req("/datasource/add_source.cmd", {"definition": a["name"]}, timeout=15)
+                run_ids[a["id"]] = a["name"]
+            pending.clear()
+            pending.update(seen_now)
+        except Exception as e:  # Kismet busy / restarting -- just try next round
+            if proc.poll() is None:
+                say(f"watcher: {e.__class__.__name__}: {e}")
+        for _ in range(WATCH_SECONDS):
+            if proc.poll() is not None or stop:
+                return
+            time.sleep(1)
+
+
+def main():
+    signal.signal(signal.SIGINT, on_signal)
+    signal.signal(signal.SIGTERM, on_signal)
+    crashes = []
+    while not stop:
+        q = q_load()
+        picked, skipped = adapters.pick_capture(EXCLUDE, AP_IFACE, q_active(q))
+        for n, why in skipped:
+            say(f"  - {n}: {why}")
+        for a in picked:
+            say(f"  + {a['name']}: {a['kind']} {a['driver']} ({a['id']})")
+        if not picked:
+            say("no usable adapters right now -- starting Kismet anyway; "
+                "plugged-in adapters will be added automatically")
+        args = ["kismet", "--wardrive"]
+        for a in picked:
+            args += ["-c", a["name"]]
+        # Stale lock from a crashed run blocks the wifi helper from starting.
+        try:
+            os.remove("/tmp/.kismet_cap_linux_wifi_interface_lock")
+        except OSError:
+            pass
+        say("starting: " + " ".join(args))
+        run_ids = {a["id"]: a["name"] for a in picked}
+        run_log = []
+        started = time.time()
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, errors="replace", bufsize=1)
+        threading.Thread(target=watcher, args=(proc, run_ids, set()), daemon=True).start()
+        with open(LOG_PATH, "a") as logf:
+            for line in proc.stdout:
+                sys.stdout.write(line)
+                logf.write(line)
+                logf.flush()
+                run_log.append(line)
+                del run_log[:-400]  # keep the tail for crash forensics
+        rc = proc.wait()
+        sig = -rc if rc < 0 else (rc - 128 if rc >= 128 else 0)
+        if stop or sig not in {int(s) for s in CRASH_SIGNALS}:
+            say(f"Kismet exited (code {rc}) -- not restarting")
+            break
+
+        say(f"Kismet crashed ({signal.Signals(sig).name}) after "
+            f"{(time.time() - started) / 60:.1f} min")
+        # Blame the source(s) whose errors were the last thing logged before the
+        # crash. Name -> id via the ids of this run (names may already be gone).
+        q = q_load()
+        hits = culprits(run_log)
+        blamed = set()
+        for name, why in reversed(hits[-3:]):
+            aid = next((i for i, n in run_ids.items() if n == name or n + "mon" == name), "")
+            aid = aid or adapters.adapter_id(name)
+            if aid and aid not in blamed:
+                blamed.add(aid)
+                q_add(q, aid, name, why)
+        if not blamed:
+            say("no source error logged before the crash -- restarting on all adapters")
+        q_save(q)
+
+        crashes = [t for t in crashes if time.time() - t < 300] + [time.time()]
+        wait = 3 if len(crashes) < 3 else 30  # back off if it's crash-looping
+        say(f"restarting in {wait}s (crash {len(crashes)} in the last 5 min)")
+        for _ in range(wait):
+            if stop:
+                break
+            time.sleep(1)
+
+
+if __name__ == "__main__":
+    main()
