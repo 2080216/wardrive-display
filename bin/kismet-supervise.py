@@ -62,8 +62,10 @@ AUTH = "Basic " + base64.b64encode(
 #   rtw88_8822bu  Realtek 8822BU USB: trips a driver WARN on channel set and its
 #                 helper dies -> Kismet crash (2026-11-28).
 #   hci_uart_bcm  the built-in serial Bluetooth.
-EXCLUDE = opt_list("capture", "exclude", "rtw88_8822bu, hci_uart_bcm")
-AP_IFACE = opt("ap", "iface", "wlan0")
+#   wlan0         the built-in WiFi (your internet). Every other adapter
+#                 captures; the hotspot borrows one only while it is on
+#                 (adapters.ap_hold_*), and pick_capture skips it meanwhile.
+EXCLUDE = opt_list("capture", "exclude", "wlan0, rtw88_8822bu, hci_uart_bcm")
 QUARANTINE_MIN = float(opt("capture", "quarantine_minutes", "10"))
 QUARANTINE_MAX_MIN = 60
 WATCH_SECONDS = 10
@@ -177,7 +179,7 @@ def watcher(proc, run_ids, pending):
     time.sleep(20)  # let Kismet bring its startup sources up first
     while proc.poll() is None and not stop:
         try:
-            picked, _ = adapters.pick_capture(EXCLUDE, AP_IFACE, q_active(q_load()))
+            picked, _ = adapters.pick_capture(EXCLUDE, q_active(q_load()))
             have = kismet_source_ifaces()
             seen_now = set()
             for a in picked:
@@ -221,7 +223,7 @@ def main():
     crashes = []
     while not stop:
         q = q_load()
-        picked, skipped = adapters.pick_capture(EXCLUDE, AP_IFACE, q_active(q))
+        picked, skipped = adapters.pick_capture(EXCLUDE, q_active(q))
         for n, why in skipped:
             say(f"  - {n}: {why}")
         for a in picked:

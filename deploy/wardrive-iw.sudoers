@@ -1,0 +1,43 @@
+# Lets the wardrive display delete Kismet's leftover monitor interfaces
+# (wlan1mon ...) without a password, so an adapter lent to the field hotspot
+# comes back to Kismet on a fresh monitor interface. Without it, a MediaTek
+# mt7921u that has been in AP mode stays stuck on one channel in monitor mode
+# and captures nothing (observed 2026-12-01).
+#
+# Scope is intentionally narrow: ONLY `iw dev <name> del` for these exact
+# monitor-interface names -- no wildcards, nothing else.
+#
+# Install:
+#   sudo install -m0440 deploy/wardrive-iw.sudoers /etc/sudoers.d/wardrive-iw
+#   sudo visudo -c        # verify syntax
+#
+# Remove:
+#   sudo rm /etc/sudoers.d/wardrive-iw
+Cmnd_Alias WARDRIVE_MONDEL = /usr/bin/iw dev wlan0mon del, \
+    /usr/bin/iw dev wlan1mon del, \
+    /usr/bin/iw dev wlan2mon del, \
+    /usr/bin/iw dev wlan3mon del, \
+    /usr/bin/iw dev wlan4mon del, \
+    /usr/bin/iw dev wlan5mon del, \
+    /usr/bin/iw dev wlan6mon del, \
+    /usr/bin/iw dev wlan7mon del, \
+    /usr/bin/iw dev wlan8mon del, \
+    /usr/bin/iw dev wlan9mon del, \
+    /usr/bin/iw dev wlan10mon del, \
+    /usr/bin/iw dev wlan11mon del, \
+    /usr/bin/iw dev wlan12mon del, \
+    /usr/bin/iw dev wlan13mon del, \
+    /usr/bin/iw dev wlan14mon del, \
+    /usr/bin/iw dev wlan15mon del, \
+    /usr/bin/iw dev kismon0 del, \
+    /usr/bin/iw dev kismon1 del, \
+    /usr/bin/iw dev kismon2 del, \
+    /usr/bin/iw dev kismon3 del, \
+    /usr/bin/iw dev kismon4 del, \
+    /usr/bin/iw dev kismon5 del, \
+    /usr/bin/iw dev kismon6 del, \
+    /usr/bin/iw dev kismon7 del, \
+    /usr/bin/iw dev kismon8 del, \
+    /usr/bin/iw dev kismon9 del
+
+file33 ALL=(root) NOPASSWD: WARDRIVE_MONDEL

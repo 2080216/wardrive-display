@@ -912,7 +912,10 @@ function setApUI(ap){
   b.title = remoteUI ? "Only works on the wardrive laptop"
           : !ap.configured ? "Set an [ap] password (≥8 chars) in config.ini to use the hotspot"
           : ap.on ? `Hotspot “${ap.ssid}” is broadcasting${ap.ip ? " · " + ap.ip : ""} on ${ap.iface} — click to turn off`
-                  : `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — disconnects that adapter from any WiFi`;
+                    + (ap.iface !== "wlan0" ? ` and return ${ap.iface} to Kismet scanning` : "")
+                  : ap.iface !== "wlan0"
+                    ? `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — takes it off Kismet scanning until the hotspot is off`
+                    : `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — disconnects that adapter from any WiFi`;
   // Adapter dropdown: shown only on the laptop with a configured hotspot, and
   // locked while broadcasting (can't move the radio out from under clients).
   const sel = $("apiface"), show = !remoteUI && ap.configured;
@@ -952,7 +955,10 @@ $("apbtn").onclick = async () => {
   const b = $("apbtn");
   if(b.disabled) return;
   const turningOn = b.dataset.on !== "1";
-  if(turningOn && !confirm(`Start the hotspot on ${apSelCurrent || "the selected adapter"}?\n\nIf that adapter is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
+  const apIf = apSelCurrent || "the selected adapter";
+  if(turningOn && !confirm(apIf !== "wlan0"
+      ? `Start the hotspot on ${apIf}?\n\n${apIf} stops scanning in Kismet while the hotspot is on, and goes back to scanning when you turn it off.`
+      : `Start the hotspot on ${apIf}?\n\nIf that adapter is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
   b.disabled = true;
   const prev = b.textContent;
   b.textContent = turningOn ? "📶 …" : "📶 …";

@@ -99,7 +99,11 @@ down() {
   if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$AP_CON"; then
     log "stopping hotspot, restoring normal wifi on $AP_IF ..."
     nmcli connection down "$AP_CON" >/dev/null 2>&1
-    nmcli device connect "$AP_IF"  >/dev/null 2>&1 || true   # nudge reconnect
+    # Nudge the radio back onto a known network -- unless it's a capture
+    # adapter the dashboard is handing back to Kismet (AP_RECONNECT=0).
+    if [ "${AP_RECONNECT:-1}" != 0 ]; then
+      nmcli device connect "$AP_IF" >/dev/null 2>&1 || true
+    fi
   fi
 }
 
@@ -126,8 +130,9 @@ ap_capable() {  # $1 = phy name
 #   <iface>\t<driver>\t<free|busy>
 # busy = the radio is attached to a real network (its own uplink) and claiming
 # it would drop that connection. The dashboard populates its adapter dropdown
-# from this. (A radio Kismet is capturing on shows as free -- starting the AP on
-# it will simply fail, with nmcli saying so.)
+# from this. A radio Kismet is capturing on shows as free: when the AP starts,
+# the dashboard (server.py ap_set) first releases it from Kismet and hands it
+# to NetworkManager, and gives it back to Kismet when the AP stops.
 adapters() {
   local dev name phy drv con
   declare -A seen=()

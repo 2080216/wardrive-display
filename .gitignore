@@ -13,3 +13,5 @@ whitelist.json.tmp
 .server.log
 quarantine.json
 quarantine.json.tmp
+ap-hold.json
+ap-hold.json.tmp

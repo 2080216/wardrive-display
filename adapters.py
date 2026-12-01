@@ -84,6 +84,54 @@ def quarantine_release(aid):
     return True
 
 
+# The adapter the field hotspot has borrowed from capture (written by the
+# display when the AP goes up, removed when it goes down). The supervisor and
+# its watcher leave a held adapter alone so Kismet doesn't grab it back.
+AP_HOLD_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ap-hold.json")
+AP_HOLD_GRACE = 90  # s: a fresh hold counts even before the AP is fully up
+AP_CON = "wardrive-ap"  # NetworkManager profile bin/wifi-ap.sh creates
+
+
+def ap_hold_set(name):
+    tmp = AP_HOLD_FILE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump({"iface": name, "id": adapter_id(name), "since": time.time()}, fh)
+    os.replace(tmp, AP_HOLD_FILE)
+
+
+def ap_hold_clear():
+    try:
+        os.remove(AP_HOLD_FILE)
+    except OSError:
+        pass
+
+
+def _ap_active_ifaces():
+    try:
+        out = subprocess.run(["nmcli", "-t", "-f", "NAME,DEVICE", "connection", "show", "--active"],
+                             capture_output=True, text=True, timeout=4).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None  # unknown -- trust the hold file
+    return {ln.split(":", 1)[1] for ln in out.splitlines() if ln.startswith(AP_CON + ":")}
+
+
+def ap_hold_ids():
+    """Stable ids of adapters held for the hotspot (empty if none). A hold left
+    behind by a crash or reboot -- AP not running and not just started -- is
+    ignored and removed, so it can't keep an adapter out of capture forever."""
+    try:
+        with open(AP_HOLD_FILE) as fh:
+            h = json.load(fh)
+    except (OSError, ValueError):
+        return set()
+    if time.time() - float(h.get("since", 0)) > AP_HOLD_GRACE:
+        active = _ap_active_ifaces()
+        if active is not None and h.get("iface") not in active:
+            ap_hold_clear()
+            return set()
+    return {h["id"]} if h.get("id") else set()
+
+
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
 
 
@@ -413,17 +461,19 @@ def _matches(name, aid, driver, entries):
     return False
 
 
-def pick_capture(exclude=(), ap_iface="", skip_ids=()):
+def pick_capture(exclude=(), skip_ids=()):
     """Adapters Kismet should capture on right now.
 
     Returns (picked, skipped): picked is [{"name", "kind", "id", "driver"}],
     skipped is [(name, reason)]. One interface per WiFi card (the normal one,
     not the leftover *mon Kismet reuses), skipping the internet connection,
-    the field-hotspot radio, cards without monitor mode, anything in `exclude`
-    (interface names, MACs, USB ports or driver names) and quarantined ids.
+    the adapter the field hotspot is borrowing, cards without monitor mode,
+    anything in `exclude` (interface names, MACs, USB ports or driver names)
+    and quarantined ids (`skip_ids`).
     """
     picked, skipped = [], []
     route_if = _default_route_iface()
+    held = ap_hold_ids()
     by_phy = {}
     for n in sorted(os.listdir("/sys/class/net")):
         base = f"/sys/class/net/{n}"
@@ -440,8 +490,8 @@ def pick_capture(exclude=(), ap_iface="", skip_ids=()):
         drv = _link_name(f"/sys/class/net/{n}/device/driver")
         if n == route_if:
             skipped.append((n, "your internet connection"))
-        elif ap_iface and n == ap_iface:
-            skipped.append((n, "reserved for the field hotspot"))
+        elif aid in held:
+            skipped.append((n, "hosting the field hotspot"))
         elif _matches(n, aid, drv, exclude):
             skipped.append((n, f"excluded ({drv or 'by name'})"))
         elif aid in skip_ids:

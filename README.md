@@ -49,10 +49,18 @@ and launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keep
 capture going on **whatever adapters are plugged in and working**:
 
 - **Picks adapters at every Kismet (re)start**: every WiFi card that supports
-  monitor mode and every Bluetooth adapter (`hciN`), skipping the interface
-  carrying your internet connection and the field-hotspot radio (`[ap] iface`).
-  Adapters are tracked by stable id (WiFi MAC, Bluetooth USB port), so interface
-  names shuffling after a re-plug or reboot don't matter.
+  monitor mode and every Bluetooth adapter (`hciN`) except the built-in `wlan0`
+  (your internet). Adapters are tracked by stable id (WiFi MAC, Bluetooth USB
+  port), so interface names shuffling after a re-plug or reboot don't matter.
+- **Lends an adapter to the hotspot.** Pick the hotspot adapter in the dropdown
+  beside **📶 AP**; it scans like the rest until you turn the AP on. Then the
+  dashboard closes its Kismet source, hands it to NetworkManager and starts the
+  AP (the supervisor leaves it alone while it's held, `ap-hold.json`). Turning
+  the AP off returns it to Kismet scanning straight away. One-time setup: a
+  MediaTek mt7921u that has been an AP captures nothing on its old monitor
+  interface, so the display deletes it (Kismet then builds a fresh one). That
+  needs root, granted narrowly by:
+  `sudo install -m0440 deploy/wardrive-iw.sudoers /etc/sudoers.d/wardrive-iw`
 - **Hot-adds** an adapter plugged in (or re-enumerated) mid-drive once it has
   settled for ~20 s.
 - **Recovers from Kismet crashes.** Kismet 2026.10 segfaults when a capture
@@ -71,7 +79,7 @@ out permanently, list interface names, MACs, USB ports or driver names in
 
 ```ini
 [capture]
-exclude = rtw88_8822bu, hci_uart_bcm
+exclude = wlan0, rtw88_8822bu, hci_uart_bcm
 quarantine_minutes = 10
 ```
 

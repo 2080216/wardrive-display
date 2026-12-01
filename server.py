@@ -464,26 +464,126 @@ def ap_summary(force=False):
     return st
 
 
+def _nm_managed(iface, on):
+    """Hand a radio to NetworkManager (for the AP) or take it back (for Kismet,
+    which also marks it unmanaged when it opens a source)."""
+    try:
+        subprocess.run(["nmcli", "device", "set", iface, "managed", "yes" if on else "no"],
+                       capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+_MONVIF = re.compile(r"^(wlan\d+mon|kismon\d+)$")
+
+
+def _drop_monitor_vifs(iface):
+    """Delete the monitor interfaces Kismet left on this radio (wlan1mon...).
+    A MediaTek mt7921u that has been in AP mode stays stuck on one channel in a
+    reused monitor interface and captures nothing; deleting it makes Kismet
+    build a fresh one on reopen. Needs deploy/wardrive-iw.sudoers (root-only
+    operation). Returns "" on success / nothing to do, else a hint."""
+    phy = ""
+    try:
+        with open(f"/sys/class/net/{iface}/phy80211/name") as fh:
+            phy = fh.read().strip()
+    except OSError:
+        return ""
+    failed = []
+    for n in os.listdir("/sys/class/net"):
+        try:
+            with open(f"/sys/class/net/{n}/phy80211/name") as fh:
+                same = fh.read().strip() == phy
+            with open(f"/sys/class/net/{n}/type") as fh:
+                mon = fh.read().strip() == "803"
+        except OSError:
+            continue
+        # Only Kismet's own names (what the sudo rule covers); a monitor
+        # interface someone else made is left alone.
+        if not (same and mon and n != iface and _MONVIF.match(n)):
+            continue
+        ok = False
+        try:
+            ok = subprocess.run(["sudo", "-n", "/usr/bin/iw", "dev", n, "del"],
+                                capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            pass
+        if not ok:
+            failed.append(n)
+    if failed:
+        return (f"couldn't remove {', '.join(failed)} -- install deploy/wardrive-iw.sudoers "
+                f"or {iface} may capture nothing after the hotspot")
+    return ""
+
+
+def _kismet_release(iface):
+    """Close Kismet's capture source on `iface`, if it has one. Returns True if
+    a source was closed."""
+    try:
+        sources = kismet_get("/datasource/all_sources.json") or []
+    except RuntimeError:
+        return False  # Kismet not running -- nothing to release
+    for s in sources:
+        if iface in (s.get("kismet.datasource.interface"), s.get("kismet.datasource.name")) \
+                and s.get("kismet.datasource.running"):
+            uuid = urllib.parse.quote(s.get("kismet.datasource.uuid", ""))
+            try:
+                kismet_post(f"/datasource/by-uuid/{uuid}/close_source.cmd", {})
+                return True
+            except RuntimeError:
+                return False
+    return False
+
+
 def ap_set(action):
-    """Run `wifi-ap.sh up|down` on the configured adapter. Returns (ok, last_message)."""
+    """Switch the selected adapter between Kismet capture and the hotspot.
+
+    up:   hold the adapter (so the Kismet supervisor won't re-add it), close its
+          Kismet source, hand it to NetworkManager, start the AP. If the AP
+          fails, the hold is dropped and the adapter goes back to capturing.
+    down: stop the AP, take the radio back from NetworkManager, drop the hold
+          and reopen it in Kismet straight away.
+    wlan0 (the built-in, your internet) is never captured on, so it's simply
+    used as-is. Returns (ok, last_message)."""
     if action not in ("up", "down"):
         return False, "bad action"
     env = dict(os.environ)
-    iface = _site_opt("ap", "iface")
-    if iface:
-        env["AP_IFACE"] = iface  # pass the pick explicitly, no reparse race
+    iface = _site_opt("ap", "iface") or "wlan0"
+    env["AP_IFACE"] = iface  # pass the pick explicitly, no reparse race
+    capture = iface != "wlan0"  # a capture adapter on loan, not the built-in
+    if capture:
+        env["AP_RECONNECT"] = "0"  # going back to Kismet, not joining a network
     with _ap_lock:
+        if action == "up" and capture:
+            adapters.ap_hold_set(iface)
+            if _kismet_release(iface):
+                time.sleep(2)  # let the capture helper exit and drop the radio
+            _drop_monitor_vifs(iface)  # AP gets the radio to itself
+            _nm_managed(iface, True)
+            time.sleep(2)      # NM needs a moment to take over the device
         try:
             r = subprocess.run([_ap_script(), action], env=env,
                                capture_output=True, text=True, timeout=60)
+            ok = r.returncode == 0
+            lines = (r.stderr or r.stdout or "").strip().splitlines()
+            msg = lines[-1].removeprefix("[ap] ") if lines else ""
         except subprocess.TimeoutExpired:
-            _ap_cache["st"] = None
-            return False, "timed out"
+            ok, msg = False, "timed out"
         except OSError as e:
-            return False, str(e)
+            ok, msg = False, str(e)
+        if capture and (action == "down" or not ok):
+            _nm_managed(iface, False)
+            hint = _drop_monitor_vifs(iface)  # Kismet must build a fresh one
+            if hint:
+                msg += (" -- " if msg else "") + hint
+            adapters.ap_hold_clear()
+            try:  # back to scanning now rather than at the supervisor's next pass
+                adapters.set_active(iface, True, kismet_get, kismet_post)
+                msg += (" -- " if msg else "") + f"{iface} back to Kismet"
+            except RuntimeError:
+                pass  # Kismet down: the supervisor picks it up when it starts
     _ap_cache["st"] = None  # next read re-checks nmcli
-    lines = (r.stderr or r.stdout or "").strip().splitlines()
-    return r.returncode == 0, (lines[-1].removeprefix("[ap] ") if lines else "")
+    return ok, msg
 
 
 def ap_candidates():
@@ -510,6 +610,10 @@ def ap_select(iface):
         return False, "no adapter given"
     if iface not in {a["iface"] for a in ap_candidates()}:
         return False, f"{iface} is not an available AP-capable adapter"
+    if ap_summary(force=True)["on"] and iface != (_site_opt("ap", "iface") or "wlan0"):
+        # Turning the AP off hands its radio back to Kismet; switching the pick
+        # mid-way would hand back the wrong one.
+        return False, "turn the hotspot off before switching its adapter"
     save_site_config("ap", {"iface": iface})
     if not cfg.has_section("ap"):
         cfg.add_section("ap")
