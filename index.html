@@ -359,6 +359,12 @@
   .ad .bars{height:9px;gap:1px} .ad .bars i{width:2.5px}
   .ad .sig span{min-width:0;overflow:hidden;text-overflow:ellipsis}
   .adnote{color:var(--dim);font-size:11px;align-self:center}
+  /* sat out by the Kismet supervisor after a crash; rejoins on its own */
+  .qbadge{color:var(--gps);border:1px solid color-mix(in srgb,var(--gps) 55%,transparent);
+          background:color-mix(in srgb,var(--gps) 14%,transparent);border-radius:999px;
+          padding:0 5px;font-size:9px;font-weight:700;letter-spacing:.04em;line-height:13px;
+          white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ad.quar{border-left-style:dashed}
   .adnote.err{color:var(--bad)}
   @media (max-width:540px){ .adapters .alabel{flex:1 1 100%} .adlist{flex-basis:100%} }
 
@@ -1992,8 +1998,10 @@ async function loadRankings(){
 const KIND = {wifi:"WiFi", bluetooth:"BT", sdr:"SDR", other:"Other"};
 const busyAd = new Set();
 let adMsg = "";
+function qLeft(sec){ return sec >= 60 ? `${Math.ceil(sec / 60)}m` : `${sec}s`; }
 function adStatus(a){
   if(busyAd.has(a.name)) return ["", "working…"];
+  if(a.quarantine && !a.active) return ["warn", `sat out after crash · back in ${qLeft(a.quarantine.left)}`];
   if(a.active && a.error) return ["bad", "error: " + a.error];
   if(a.active && a.paused) return ["warn", "paused"];
   if(a.active && a.running) return ["on", `${fmt(a.packets)} packets`];  // green dot = capturing
@@ -2022,15 +2030,21 @@ async function loadAdapters(){
     const dot = a.active ? (a.error ? "bad" : a.running ? "on" : "") : "";
     const tip = a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
                              : "Start Kismet to activate adapters";
-    return `<div class="ad ${esc(a.kind)}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
+    const q = a.quarantine;
+    const qtip = q ? `Kismet crashed after this adapter's capture failed${q.why ? ` (${q.why})` : ""}. ` +
+      `It sits out for ${qLeft(q.left)} more, then rejoins automatically. ` +
+      `Strike ${q.strikes}: the wait doubles each repeat, up to 60 min. Switch it on to bring it back now.` : "";
+    const badge = q ? `<span class="qbadge" title="${esc(qtip)}">⏸ ${qLeft(q.left)}</span>` : "";
+    return `<div class="ad ${esc(a.kind)}${q ? " quar" : ""}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
       <span class="sdot ${dot}"></span>
       <div class="ainfo">
-        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${a.kind==="sdr"&&a.label!=="SDR"?" · "+esc(a.label):""}</span></div>
+        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${a.kind==="sdr"&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
         <div class="astat ${cls}" title="${esc(cls === "on" ? "capturing · " + text : text)}">${esc(text)}</div>
         ${sigLine(a)}
       </div>
       <button class="switch${busyAd.has(a.name)?" busy":""}" role="switch" aria-checked="${on}"
         data-name="${esc(a.name)}" data-on="${on}" data-warn="${esc(a.kind==="wifi"&&a.monitor===false?a.note:"")}"
+        data-quar="${q ? esc(qLeft(q.left)) : ""}"
         aria-label="${esc(tip)}" title="${esc(tip)}" ${a.can_toggle && !busyAd.has(a.name) ? "" : "disabled"}></button>
     </div>`;
   }).join("");
@@ -2045,6 +2059,7 @@ $("adapters").addEventListener("click", async ev => {
   const b = ev.target.closest(".switch"); if(!b || b.disabled) return;
   const name = b.dataset.name, turnOn = b.dataset.on !== "true";
   if(turnOn && b.dataset.warn && !confirm(`${name}: ${b.dataset.warn}.\nTry to capture on it anyway?`)) return;
+  if(turnOn && b.dataset.quar && !confirm(`${name} was sat out after Kismet crashed on it (${b.dataset.quar} left).\n\nBring it back now? If its capture fails again Kismet may crash and restart.`)) return;
   busyAd.add(name); adMsg = ""; loadAdapters();
   let res;
   try{ res = await postJSON("/api/adapters/toggle", {name, on: turnOn}); }

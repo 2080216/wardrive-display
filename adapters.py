@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import time
 import urllib.parse
 
 # Known USB SDR dongles: (vendor, product) -> name.
@@ -55,6 +56,33 @@ DRIVER_KIND = {
     "antsdrdroneid": ("sdr", "Drone ID"),
     "lorapipe": ("sdr", "LoRa"),
 }
+
+# Adapters the Kismet supervisor has sat out after a crash (bin/kismet-supervise.py).
+QUARANTINE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "quarantine.json")
+
+
+def quarantine_load():
+    try:
+        with open(QUARANTINE_FILE) as fh:
+            q = json.load(fh)
+        return q if isinstance(q, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def quarantine_release(aid):
+    """Let an adapter back in now (the user switched it on by hand)."""
+    q = quarantine_load()
+    e = q.get(aid)
+    if not e or e.get("until", 0) <= time.time():
+        return False
+    e["until"] = 0  # keep the strike count so a repeat offender still backs off
+    tmp = QUARANTINE_FILE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(q, fh, indent=1)
+    os.replace(tmp, QUARANTINE_FILE)
+    return True
+
 
 _SAFE_NAME = re.compile(r"^[A-Za-z0-9_.:\-]{1,64}$")
 
@@ -287,6 +315,18 @@ def collect(kismet_get, kismet_online, kismet_post=None):
                  note="detected — Kismet has no SDR driver for it yet (install rtl_433 for 433 MHz)"
                       if kismet_online else "detected")
 
+    # Crash quarantine from the Kismet supervisor, matched by stable id so it
+    # follows the adapter even if its interface name changed.
+    q, now = quarantine_load(), time.time()
+    for r in rows.values():
+        r["quarantine"] = None
+        if not r["present"] or r["kind"] not in ("wifi", "bluetooth"):
+            continue
+        e = q.get(adapter_id(r["name"]))
+        if e and e.get("until", 0) > now:
+            r["quarantine"] = {"left": int(e["until"] - now), "why": e.get("why", ""),
+                               "strikes": int(e.get("strikes", 1))}
+
     # Live signal meter for sources that are capturing.
     if kismet_online and kismet_post:
         for r in rows.values():
@@ -312,6 +352,9 @@ def set_active(name, on, kismet_get, kismet_post):
                 if name in (s.get("kismet.datasource.interface"),
                             s.get("kismet.datasource.name"))), None)
     if on:
+        aid = adapter_id(name)
+        if aid:
+            quarantine_release(aid)  # user overrides: supervisor won't skip it
         if src:
             uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
             if src.get("kismet.datasource.paused"):
