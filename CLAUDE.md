@@ -1,0 +1,84 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repo. Keep it short and current; update it when the architecture or conventions change.
+
+## What this is
+
+**Wardrive Display** — a local web dashboard for wardriving. A small Python HTTP
+server runs next to a live **Kismet** instance, polls Kismet's REST API (and
+gpsd directly), and serves a browser dashboard at `http://localhost:8008`:
+live WiFi / Bluetooth counts, miles driven (GPS odometer), GPS status, a route
+map, per-network tools, threat/tracker alerts, LoRa mesh, and leaderboard
+rankings. See `README.md` for the full user-facing feature tour.
+
+It is a **local app on purpose**: a hosted page can't reach `localhost:2501`,
+so this serves to your own browser from the same machine as Kismet.
+
+## Running it
+
+```bash
+python3 server.py            # serves http://localhost:8008
+```
+
+- `bin/start-wardrive.sh` is the one-click launcher: it starts the display,
+  opens the browser, and launches Kismet under `bin/kismet-supervise.py`.
+- `bin/wardrive.desktop` is the KDE menu/taskbar icon that runs the launcher.
+- Kismet login is read from `config.ini` `[kismet]` or `KISMET_USER` / `KISMET_PASS`.
+
+There are **no tests** and **no build step**.
+
+## Hard conventions
+
+- **Standard library only.** No `pip install`, no `requirements.txt`, no new
+  third-party Python imports. This is a deliberate constraint — the app must run
+  on a fresh machine with just Python 3. The only vendored third-party code is
+  the browser map library in `vendor/leaflet/` (served to the page, not imported
+  in Python).
+- **Python 3.9+** (uses `str.removeprefix`, etc.).
+- **It only listens.** The dashboard never transmits to networks it observes.
+  The sole exception is `engage.py` (authorized deauth/handshake capture), which
+  is off unless `[engage] enabled = true`, requires a pinned target and a logged
+  attestation before any frame, and is capped. Treat that module with care; keep
+  its guardrails intact.
+- **Control actions are local-only.** `_is_local()` in `server.py` gates every
+  state-changing request (Stop, Pause, adapter toggles, account forms, engage,
+  channel lock) to clients at `127.0.0.1`/`::1` or the host's own LAN address.
+  Other devices on the network get a read-only view. Don't loosen this.
+- **Never block the Kismet poll.** Slow or networked work (rankings, gpsd, LoRa,
+  tile fetches) runs in its own background thread. Keep it that way.
+
+## Architecture map
+
+`server.py` (~1900 lines) is the hub: a `BaseHTTPRequestHandler` server that
+holds the dashboard state, polls Kismet every `POLL_SECONDS`, serves the API
+under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
+`index.html`. It imports these feature modules, each self-contained:
+
+| Module | Responsibility |
+|---|---|
+| `adapters.py` | Capture adapters (WiFi/BT/SDR): merges a local sysfs+`iw` scan with Kismet's source list; the Adapters strip. |
+| `netinfo.py` | One WiFi network in depth: details, live signal, clients, channel neighbours, radio channel-lock. Kismet accessed via injected get/post fns (testable without a server). |
+| `rankings.py` | WiGLE / WDGWars / Wardrift standings, own thread, each site optional. |
+| `threats.py` | Relays Kismet WIDS alerts + a dashboard-side beacon-flood heuristic. |
+| `watchlist.py` | Flags surveillance/pentest gear + trackers (AirTag, Flipper, Flock…) from Kismet's parsed BLE fields / OUIs. Signatures from Quartermaster's Recon. |
+| `allowlist.py` | User whitelist (MAC-keyed) of devices to ignore in detections. |
+| `drones.py` | Drone/UAV spotting from Kismet's Remote ID / DroneID records. |
+| `gpsd_sky.py` | Satellite sky view read straight from gpsd (own thread). |
+| `lora.py` | LoRa/mesh nodes pulled from a Cardputer Quartermaster `lora_bridge`. |
+| `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
+| `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |
+| `bin/kismet-supervise.py` | Supervises Kismet: picks adapters each (re)start, hot-adds, quarantines crash-culprit adapters (Kismet 2026.10 segfaults on helper death). |
+
+Frontend is a single large `index.html` served as a static file (not templated).
+
+## Config & runtime files
+
+- **Config:** `config.ini` next to `server.py` (copy `config.example.ini`), or
+  the equivalent env vars. `config.ini` is git-ignored (it holds secrets).
+- **Git-ignored runtime/state** (don't commit, don't rely on their presence):
+  `state.json`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
+  `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`.
+
+## Git
+
+Remote: `github.com/2080216/wardrive-display`. Commit/push only when asked.
