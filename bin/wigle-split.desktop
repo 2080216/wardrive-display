@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Wigle Combine + Split
+GenericName=Combine WigleCSV files into 25 MB upload sections
+Comment=Select several WigleCSV files to merge them into one, split at 25 MB for WiGLE upload
+Exec=konsole --hold -e /home/file33/Projects/wardrive-display/bin/wigle-split-gui.sh %F
+Icon=application-x-archive
+Terminal=false
+Categories=Utility;
+Keywords=wigle;wardrive;wiglecsv;split;csv;kismet;
+MimeType=application/x-wiglecsv;
