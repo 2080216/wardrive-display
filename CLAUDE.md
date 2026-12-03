@@ -71,6 +71,25 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 
 Frontend is a single large `index.html` served as a static file (not templated).
 
+## Known issue: Kismet crashes (why the supervisor exists)
+
+Kismet **v2026.10.R1 segfaults** when any capture helper dies — a use-after-free
+in its dead-IPC reaper (`kis_datasource::close_external()` on the timer thread).
+That is an upstream Kismet bug, not fixable here. The whole Kismet process dies,
+taking the dashboard's poll threads with it, so the supervisor relaunches Kismet
+(each relaunch opens fresh log files — that's why new logs appear mid-drive).
+
+The most frequent *trigger* on the wardrive laptop is the **Realtek 8822BU USB
+adapters (`rtw88_8822bu`)**: hopping that radio to a monitor channel trips a
+`WARN_ON` in the driver, the `kismet_cap_linux_wifi` helper dies, and the reaper
+bug above then fires. But the reaper bug fires on *any* helper death (it has also
+hit with only mt7921u + Bluetooth), so excluding rtw88 reduces frequency, not all
+crashes. That's why the design assumes crashes happen rather than trying to
+prevent them: `bin/kismet-supervise.py` relaunches, quarantines the adapter that
+errored just before the crash, and restarts on the rest; `rtw88_8822bu` is
+excluded from launch-time auto-detect. rtw88 is fine as the hotspot/AP radio,
+just not for monitor-mode capture.
+
 ## Config & runtime files
 
 - **Config:** `config.ini` next to `server.py` (copy `config.example.ini`), or
