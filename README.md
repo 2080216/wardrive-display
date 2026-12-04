@@ -400,6 +400,59 @@ Preview without deleting:
 python3 bin/clean-logs.py --dry-run          # options: --max-bytes 500 --min-age 10
 ```
 
+## Combining & splitting WigleCSV logs for upload
+
+Each wardrive run leaves its own `.wiglecsv` file, and WiGLE caps uploads at
+**25 MB** per file. `bin/wigle-split.py` combines any set of WigleCSV files into
+one dataset and writes it back out as **25 MB sections**, each a valid
+standalone WigleCSV (both WiGLE header lines, then data rows). It's the same
+operation either way: a pile of small files becomes **one** combined file (or
+several 25 MB parts if the total is bigger). Rows are copied byte-for-byte and
+never split across a section; no deduplication (WiGLE dedupes server-side).
+Standard library only, and it streams line by line so multi-hundred-MB inputs
+use almost no memory.
+
+```bash
+# Combine every .wiglecsv in a folder (-> ./wigle-sections-YYYYMMDD/)
+python3 bin/wigle-split.py ~/WARDRIVES
+
+# Combine specific files
+python3 bin/wigle-split.py drive1.wiglecsv drive2.wiglecsv drive3.wiglecsv
+
+# See the plan without writing anything
+python3 bin/wigle-split.py --dry-run ~/WARDRIVES
+```
+
+Options: `--max-mb 25` (section cap), `--out DIR` (output folder),
+`--name PREFIX` (section filename prefix, default `wardrive`), `--recursive`
+(descend into sub-folders), `--dry-run`. Header-only / empty files are skipped
+and reported.
+
+### Desktop shortcut (combine by selecting files)
+
+The installed **Wigle Combine + Split** action runs it from your file manager:
+select one or more `.wiglecsv` files together, then **Open With → Wigle Combine
++ Split** (or drop the selection onto the Desktop icon). It merges them and
+writes the result to a `wigle-sections-<timestamp>/` folder beside the files —
+one combined file when it all fits under 25 MB, otherwise 25 MB parts. Select
+the files **all at once**; opening them one at a time processes each separately
+instead of merging. Install it with:
+
+```bash
+# MIME type so the action shows for *.wiglecsv files
+install -Dm644 deploy/wiglecsv-mime.xml ~/.local/share/mime/packages/wiglecsv.xml
+update-mime-database ~/.local/share/mime
+
+# The desktop action (app menu + Open With) and a Desktop drop target
+chmod +x bin/wigle-split-gui.sh
+install -Dm755 bin/wigle-split.desktop ~/.local/share/applications/wigle-split.desktop
+install -m755  bin/wigle-split.desktop ~/Desktop/wigle-split.desktop
+update-desktop-database ~/.local/share/applications
+```
+
+The `.desktop` and wrapper use the project's absolute path, so re-run these if
+you move the project.
+
 ## Viewing from another device (phone, tablet)
 
 The display listens on the whole network, so another device on the same WiFi
