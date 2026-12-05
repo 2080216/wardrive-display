@@ -65,6 +65,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `watchlist.py` | Flags surveillance/pentest gear + trackers (AirTag, Flipper, Flock…) from Kismet's parsed BLE fields / OUIs. Signatures from Quartermaster's Recon. |
 | `allowlist.py` | User whitelist (MAC-keyed). Each entry has a mode: `ignore` (skipped by all detections; `contains()`) or `mute` (still flagged, but the frontend raises no pop-up/sound). `/api/whitelist` takes one `mac` or a `macs` list. |
 | `footprint.py` | Device footprint: every sighting of one MAC (time, place, signal) searched from your own WigleCSV logs via mmap, no index. Scopes `latest` (logs directly in Kismet's log folder) and `uploaded` (`~/WARDRIVES/Split/uploaded`, recursive); `/api/footprint?mac=&scope=`. Split/merged copies de-duplicated. |
+| `totals.py` | Per-day + all-time unique WiFi/Bluetooth counts from the same WigleCSV logs as `footprint.py` (UTC log times bucketed to local days). Own low-priority thread, started on the first `/api/totals`; each file parsed once and re-read only when it changes. The big tile numbers stay the live per-drive tally. |
 | `drones.py` | Drone/UAV spotting from Kismet's Remote ID / DroneID records. |
 | `gpsd_sky.py` | Satellite sky view read straight from gpsd (own thread). |
 | `lora.py` | LoRa/mesh nodes pulled from a Cardputer Quartermaster `lora_bridge`. |

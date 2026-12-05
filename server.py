@@ -47,6 +47,7 @@ import threats
 import drones
 import allowlist
 import footprint
+import totals
 import rankings
 import tiles
 import foxhunt
@@ -1581,6 +1582,11 @@ def _footprint_scopes():
 
 FOOT = footprint.Footprint(_footprint_scopes)
 
+# Per-day / all-time unique WiFi + Bluetooth counts from the same logs
+# (totals.py). Own thread, started on the first /api/totals request.
+TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded"))
+_totals_started = threading.Lock()
+
 
 # Foxhunt: signal list + direction/distance finding for one target (foxhunt.py).
 # Its thread only queries Kismet / the Meshtastic radio while the page is open.
@@ -1991,6 +1997,10 @@ class Handler(BaseHTTPRequestHandler):
             body = FOX.signals()
             body["local"] = self._is_local()
             self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/totals"):
+            if _totals_started.acquire(blocking=False):
+                TOTALS.start()   # the lock is never released: start once
+            self._send(200, json.dumps(TOTALS.get()))
         elif self.path.startswith("/api/footprint"):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
             self._send(200, json.dumps(FOOT.lookup((q.get("mac") or [""])[0], (q.get("scope") or ["uploaded"])[0])))
