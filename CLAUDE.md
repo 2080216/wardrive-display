@@ -21,7 +21,9 @@ python3 server.py            # serves http://localhost:8008
 ```
 
 - `bin/start-wardrive.sh` is the one-click launcher: it starts the display,
-  opens the browser, and launches Kismet under `bin/kismet-supervise.py`.
+  opens it as an app window (`bin/open-dashboard.sh`: Chromium-family `--app=`,
+  else a normal tab), and launches Kismet under `bin/kismet-supervise.py`.
+  `app/` holds the web-app manifest + icon, served under `/app/`.
 - `bin/wardrive.desktop` is the KDE menu/taskbar icon that runs the launcher.
 - Kismet login is read from `config.ini` `[kismet]` or `KISMET_USER` / `KISMET_PASS`.
 
@@ -90,13 +92,21 @@ errored just before the crash, and restarts on the rest; `rtw88_8822bu` is
 excluded from launch-time auto-detect. rtw88 is fine as the hotspot/AP radio,
 just not for monitor-mode capture.
 
+To soften the impact, the supervisor writes `supervise.json` (each run, crash,
+blamed adapter and its WigleCSV logs); `server.py` turns it plus its own
+Kismet-unreachable stretches into restarts/data gaps on the dashboard and map,
+and at session end the supervisor combines the drive's split logs with
+`bin/wigle-split.py` into `<log dir>/merged/drive-<start>/`.
+
 ## Config & runtime files
 
 - **Config:** `config.ini` next to `server.py` (copy `config.example.ini`), or
   the equivalent env vars. `config.ini` is git-ignored (it holds secrets).
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
   `state.json`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
-  `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`.
+  `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
+  `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
+  result; `server.py` reads it to show restarts and data gaps).
 
 ## Git
 

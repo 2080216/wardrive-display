@@ -19,10 +19,20 @@ Kismet's console output goes to the terminal and to kismet-console.log, with
 
 A clean exit (Stop button -> SIGTERM, Ctrl-C, or Kismet exiting normally)
 stops for good; only crash signals restart.
+
+Every start and exit is also written to supervise.json (next to server.py), so
+the dashboard can show restarts and the data gaps they cause. Each Kismet start
+opens fresh log files, so a drive with crashes ends up as several WigleCSV logs;
+when the session ends, those are combined into one upload-ready set with
+bin/wigle-split.py (in <log dir>/merged/). To merge after the supervisor was
+killed before it could (power loss, closed window):
+
+  python3 bin/kismet-supervise.py --merge-last
 """
 
 import base64
 import configparser
+import glob
 import json
 import os
 import re
@@ -75,6 +85,9 @@ CRASH_SIGNALS = {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, s
 
 LOG_PATH = os.path.abspath("kismet-console.log")
 QFILE = os.path.join(HERE, "quarantine.json")
+SFILE = os.path.join(HERE, "supervise.json")   # session record the dashboard reads
+WIGLE_SPLIT = os.path.join(HERE, "bin", "wigle-split.py")
+AUTO_MERGE = opt("capture", "auto_merge", "true").lower() in ("1", "true", "yes", "on")
 _log_lock = threading.Lock()
 
 
@@ -115,6 +128,62 @@ def q_add(q, aid, name, why):
     e.update(until=time.time() + minutes * 60, name=name, why=why)
     q[aid] = e
     say(f"quarantined {name} ({aid}) for {minutes:g} min -- {why} (strike {e['strikes']})")
+
+
+# --- session record: supervise.json ---------------------------------------------
+# {"pid", "started", "ended", "log_dir",
+#  "runs": [{"start", "end", "adapters": [names], "exit": "running"|"crash"|"stop",
+#            "signal", "blamed": [names], "logs": [WigleCSV paths]}],
+#  "merged": {"at", "ok", "out", "inputs", "msg"}}
+# Written atomically on every change; read by server.py for the dashboard.
+
+_s_lock = threading.Lock()
+
+
+def s_save(sess):
+    with _s_lock:
+        try:
+            tmp = SFILE + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump(sess, fh, indent=1)
+            os.replace(tmp, SFILE)
+        except OSError as e:
+            say(f"could not write {SFILE}: {e}")
+
+
+def wigle_logs(log_dir):
+    return set(glob.glob(os.path.join(log_dir, "*.wiglecsv")))
+
+
+def merge_logs(sess):
+    """Combine this session's WigleCSV logs with bin/wigle-split.py.
+
+    Only when Kismet restarted and so split the drive over several files. The
+    originals are left where they are; the combined set goes to
+    <log dir>/merged/drive-<start time>/ (25 MB parts, WiGLE's upload cap).
+    """
+    logs = []
+    for run in sess.get("runs", []):
+        logs += [f for f in run.get("logs", []) if f not in logs and os.path.isfile(f)]
+    if len(logs) < 2:
+        return None
+    stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(sess["started"]))
+    out = os.path.join(sess["log_dir"], "merged", f"drive-{stamp}")
+    say(f"combining {len(logs)} WigleCSV logs from this drive -> {out}")
+    try:
+        r = subprocess.run([sys.executable, WIGLE_SPLIT, "--out", out, "--name", f"drive-{stamp}"]
+                           + sorted(logs), capture_output=True, text=True, timeout=600)
+        ok = r.returncode == 0
+        msg = (r.stdout if ok else r.stderr or r.stdout).strip()
+    except (OSError, subprocess.SubprocessError) as e:
+        ok, msg = False, f"{e.__class__.__name__}: {e}"
+    for ln in msg.splitlines():
+        if ln.strip():
+            say("  " + ln)
+    sess["merged"] = {"at": time.time(), "ok": ok, "out": out,
+                      "inputs": len(logs), "msg": msg[-600:]}
+    s_save(sess)
+    return ok
 
 
 # --- Kismet REST (only what the watcher needs) ----------------------------------
@@ -218,9 +287,32 @@ def watcher(proc, run_ids, pending):
 
 
 def main():
+    if "--merge-last" in sys.argv[1:]:
+        try:
+            with open(SFILE) as fh:
+                sess = json.load(fh)
+        except (OSError, ValueError) as e:
+            sys.exit(f"no session record to merge ({SFILE}: {e})")
+        # A run cut off without an exit record (only ever the last one) never
+        # had its logs collected: take the WigleCSVs written since it started
+        # that no other run claims.
+        claimed = {f for r in sess.get("runs", []) for f in r.get("logs", [])}
+        for run in sess.get("runs", []):
+            if run.get("exit") == "running":
+                run["logs"] = sorted(f for f in wigle_logs(sess["log_dir"]) - claimed
+                                     if os.path.getmtime(f) >= run["start"] - 5)
+                run["exit"] = "lost"
+        if merge_logs(sess) is None:
+            print("only one log in that session -- nothing to combine")
+        return
+
     signal.signal(signal.SIGINT, on_signal)
     signal.signal(signal.SIGTERM, on_signal)
+    signal.signal(signal.SIGHUP, on_signal)  # terminal window closed
     crashes = []
+    sess = {"pid": os.getpid(), "started": time.time(), "ended": None,
+            "log_dir": os.getcwd(), "runs": [], "merged": None}
+    s_save(sess)
     while not stop:
         q = q_load()
         picked, skipped = adapters.pick_capture(EXCLUDE, q_active(q))
@@ -243,6 +335,11 @@ def main():
         run_ids = {a["id"]: a["name"] for a in picked}
         run_log = []
         started = time.time()
+        logs_before = wigle_logs(sess["log_dir"])
+        run = {"start": started, "end": None, "adapters": [a["name"] for a in picked],
+               "exit": "running", "signal": None, "blamed": [], "logs": []}
+        sess["runs"].append(run)
+        s_save(sess)
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", bufsize=1)
         threading.Thread(target=watcher, args=(proc, run_ids, set()), daemon=True).start()
@@ -255,7 +352,12 @@ def main():
                 del run_log[:-400]  # keep the tail for crash forensics
         rc = proc.wait()
         sig = -rc if rc < 0 else (rc - 128 if rc >= 128 else 0)
-        if stop or sig not in {int(s) for s in CRASH_SIGNALS}:
+        crashed = not stop and sig in {int(s) for s in CRASH_SIGNALS}
+        run.update(end=time.time(), exit="crash" if crashed else "stop",
+                   signal=signal.Signals(sig).name if sig in {int(s) for s in signal.Signals} else None,
+                   logs=sorted(wigle_logs(sess["log_dir"]) - logs_before))
+        s_save(sess)
+        if not crashed:
             say(f"Kismet exited (code {rc}) -- not restarting")
             break
 
@@ -272,6 +374,8 @@ def main():
             if aid and aid not in blamed:
                 blamed.add(aid)
                 q_add(q, aid, name, why)
+                run["blamed"].append(name)
+        s_save(sess)
         if not blamed:
             say("no source error logged before the crash -- restarting on all adapters")
         q_save(q)
@@ -283,6 +387,14 @@ def main():
             if stop:
                 break
             time.sleep(1)
+
+    sess["ended"] = time.time()
+    s_save(sess)
+    if AUTO_MERGE:
+        try:
+            merge_logs(sess)
+        except Exception as e:  # never let a merge problem hide Kismet's exit
+            say(f"combining logs failed: {e.__class__.__name__}: {e}")
 
 
 if __name__ == "__main__":

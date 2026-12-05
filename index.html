@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Wardrive Display</title>
+<link rel="manifest" href="/app/manifest.webmanifest">
+<link rel="icon" href="/app/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#000000">
 <style>
   :root{
     --bg:#000000; --panel:#1c1c1f; --panel2:#141416; --edge:#2a2a2f;
@@ -202,6 +205,18 @@
   .totbtn b{color:var(--ink);font-variant-numeric:tabular-nums}
   .totbtn .more{color:var(--ink);font-weight:700;margin-left:6px}
   .totbtn:hover{border-color:var(--edge);background:var(--panel)}
+  /* Kismet restarts / data gaps */
+  .totbtn.health b{color:var(--gps)}
+  .totbtn.health.down b{color:var(--bad)}
+  dialog.btdlg.healthdlg{--accent:var(--gps);width:min(640px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .hsec{padding:10px 16px 4px;color:var(--accent);font-size:11.5px;letter-spacing:.12em;font-weight:700}
+  .hrow{display:flex;gap:11px;padding:9px 16px;border-bottom:1px solid var(--edge);align-items:baseline}
+  .hrow .h-t{font-weight:700;font-size:13px;min-width:74px;font-variant-numeric:tabular-nums}
+  .hrow .h-s{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+  .hrow .h-s b{color:var(--ink)}
+  .hrow.bad .h-t{color:var(--bad)}
+  .hmerge{padding:10px 16px;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
+  .hmerge code{color:var(--ink);font-size:11.5px}
   .totbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
   dialog.btdlg.all{--accent:var(--ink)}
   .kbadge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
@@ -700,6 +715,9 @@
       Total devices: <b id="total">0</b><span class="more">View all ›</span></button>
     <span>Updated <b id="age">—</b></span>
     <span id="errbox" class="err"></span>
+    <button class="totbtn health" id="healthBtn" aria-haspopup="dialog" hidden
+            title="Kismet crashes the supervisor restarted, and the time nothing was captured">
+      ⟳ <b id="healthN">0</b>&nbsp;<span id="healthLbl">Kismet restarts</span> · <b id="healthGap">0s</b>&nbsp;without data<span class="more">Details ›</span></button>
     <span style="margin-left:auto;display:flex;gap:8px">
       <button id="logbtn">Log drive</button>
       <button id="reset">Reset miles</button>
@@ -806,6 +824,13 @@
       <button class="xbtn" id="trackerClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="trackerBody"></div>
     <div class="btfoot">AirTags, Tiles and SmartTags nearby. Red = following you (seen for a while as you moved). <button class="mgrlink" id="trkNotify">🔔 Notifications on</button> · <button class="mgrlink" id="trkManage">Manage ignored</button></div>
+  </dialog>
+  <dialog class="btdlg healthdlg" id="healthDlg" aria-labelledby="healthTitle">
+    <div class="bthead"><div class="row1"><h2 id="healthTitle">KISMET RESTARTS &amp; DATA GAPS</h2>
+      <span class="cnt" id="healthDlgCount"></span>
+      <button class="xbtn" id="healthClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="healthBody"></div>
+    <div class="btfoot">Kismet 2026.10 crashes when a capture helper dies; the supervisor sets the adapter that failed aside and restarts Kismet on the rest. Nothing is captured while it's down. Gaps are dashed red on the route map.</div>
   </dialog>
   <dialog class="btdlg wldlg" id="wlDlg" aria-labelledby="wlTitle">
     <div class="bthead"><div class="row1"><h2 id="wlTitle">IGNORED DEVICES</h2>
@@ -1003,7 +1028,8 @@ async function tick(){
       `<a href="${esc(a.url)}" title="Open this on a phone or tablet on the same network (${esc(a.iface)})">${esc(a.ip)}:${location.port || 80}</a>`).join(" · ") : "";
     if(lu.dataset.v !== lanHtml){ lu.dataset.v = lanHtml; lu.innerHTML = lanHtml; lu.hidden = !lanHtml; }
     $("dot").className = "dot" + (online ? " ok" : "");
-    $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : "Kismet offline";
+    $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : kismetDownText(s.health);
+    updateHealth(s.health);
 
     $("wifi").textContent  = fmt(s.wifi);
     $("wifiFoot").textContent = `access points · ${fmt(s.wifi_devices||0)} radios total`;
@@ -1045,6 +1071,69 @@ async function tick(){
     $("statustxt").textContent = "display server unreachable";
   }
 }
+// --- Kismet restarts / data gaps ------------------------------------------------
+const HEALTH = {last:null};
+function dur(sec){
+  sec = Math.max(0, Math.round(sec || 0));
+  if(sec < 60) return sec + "s";
+  const m = Math.floor(sec / 60), h = Math.floor(m / 60);
+  return h ? `${h}h ${m % 60}m` : `${m}m ${String(sec % 60).padStart(2, "0")}s`;
+}
+const clock = ts => ts ? new Date(ts * 1000).toLocaleTimeString([], {hour:"numeric", minute:"2-digit", second:"2-digit"}) : "—";
+function kismetDownText(h){
+  h = h || {};
+  const since = h.down_since ? " · " + dur(Date.now()/1000 - h.down_since) : "";
+  if(h.restarting) return "Kismet crashed — restarting" + since;
+  return "Kismet offline" + since;
+}
+function updateHealth(h){
+  HEALTH.last = h || null;
+  const btn = $("healthBtn"); if(!btn) return;
+  h = h || {};
+  const show = (h.restarts || 0) > 0 || (h.gaps || 0) > 0 || !!h.down_since;
+  btn.hidden = !show;
+  if(!show) return;
+  $("healthN").textContent = h.restarts || 0;
+  $("healthLbl").textContent = h.restarts === 1 ? "Kismet restart" : "Kismet restarts";
+  $("healthGap").textContent = dur(h.gap_secs);
+  btn.classList.toggle("down", !!h.down_since);
+  if($("healthDlg").open) renderHealth();
+}
+function renderHealth(){
+  const h = HEALTH.last || {}, body = $("healthBody");
+  $("healthDlgCount").textContent = `${h.restarts || 0} restart${h.restarts === 1 ? "" : "s"} · ${dur(h.gap_secs)} without data`;
+  let html = "";
+  if(h.down_since){
+    html += `<div class="hrow bad"><span class="h-t">now</span><span class="h-s">Kismet has been down for <b>${dur(Date.now()/1000 - h.down_since)}</b>` +
+      (h.restarting ? " — it crashed and the supervisor is restarting it." : h.supervised ? "." : " — and no supervisor is running, so it won't come back on its own.") + `</span></div>`;
+  }
+  const gaps = h.gap_list || [];
+  html += `<div class="hsec">DATA GAPS</div>`;
+  html += gaps.length ? gaps.map(g => `<div class="hrow${g.crash ? " bad" : ""}"><span class="h-t">${esc(clock(g.start))}</span><span class="h-s">` +
+      `<b>${dur(g.secs)}</b> with nothing captured` +
+      (g.crash ? ` — Kismet crashed${g.signal ? " (" + esc(g.signal) + ")" : ""}${g.blamed && g.blamed.length ? ", set aside " + esc(g.blamed.join(", ")) : ""}` : " — Kismet didn't answer") +
+      (g.miles ? ` · ${Number(g.miles).toFixed(2)} mi driven meanwhile` : "") + `</span></div>`).join("")
+    : `<div class="hrow"><span class="h-s">No gaps on this drive.</span></div>`;
+  const cr = h.crashes || [];
+  html += `<div class="hsec">KISMET CRASHES</div>`;
+  html += cr.length ? cr.map(c => `<div class="hrow bad"><span class="h-t">${esc(clock(c.at))}</span><span class="h-s">` +
+      `${esc(c.signal || "crash")} after ${c.after_min} min` +
+      (c.blamed && c.blamed.length ? ` · blamed <b>${esc(c.blamed.join(", "))}</b>` : " · no adapter error logged first") +
+      (c.restarted ? ` · back at ${esc(clock(c.restarted))}` : "") + `</span></div>`).join("")
+    : `<div class="hrow"><span class="h-s">${h.supervised ? "None yet." : "No supervisor record for this drive (Kismet wasn't started by the launcher)."}</span></div>`;
+  html += `<div class="hsec">LOGS</div><div class="hmerge">`;
+  if(h.merged){
+    html += h.merged.ok ? `Combined ${h.merged.inputs} WigleCSV logs into <code>${esc(h.merged.out)}</code> — ready to upload.`
+                        : `Combining the logs failed: <code>${esc(h.merged.msg || "")}</code>`;
+  } else if((h.logs || 0) > 1){
+    html += `This drive is split over <b>${h.logs}</b> WigleCSV logs${h.log_dir ? " in <code>" + esc(h.log_dir) + "</code>" : ""}. They'll be combined into one upload-ready set in <code>merged/</code> when Kismet stops.`;
+  } else html += "One log so far — nothing to combine.";
+  html += `</div>`;
+  body.innerHTML = html;
+}
+if($("healthBtn")) $("healthBtn").onclick = () => { $("healthDlg").showModal(); renderHealth(); };
+if($("healthClose")) $("healthClose").onclick = () => $("healthDlg").close();
+
 // --- Device list window (WiFi networks / Bluetooth devices) ---------------------
 const devDlg = $("devDlg");
 const since = (ts, now) => {
@@ -1661,7 +1750,7 @@ $("engbtn") && ($("engbtn").onclick = () => openEng());
 
 // --- Route map (Leaflet + OpenStreetMap, images saved by the server for offline use) ---
 const mapDlg = $("mapDlg");
-const MAP = {map:null, route:null, me:null, wifi:null, bt:null, heat:null, heatOn:false,
+const MAP = {map:null, route:null, gapLayer:null, gapKey:"", me:null, wifi:null, bt:null, heat:null, heatOn:false,
              id:-1, n:0, pts:[], follow:true,
              timer:null, devTimer:null, fitted:false, pos:null};
 function loadScript(src){
@@ -1696,6 +1785,7 @@ function initMap(){
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
   }).addTo(MAP.map);
   MAP.route = L.layerGroup().addTo(MAP.map);
+  MAP.gapLayer = L.layerGroup().addTo(MAP.map);
   MAP.wifi = L.layerGroup().addTo(MAP.map);
   MAP.bt = L.layerGroup();
   // Signal heatmap: weak (blue) -> strong (red). Points fed from located devices.
@@ -1710,6 +1800,23 @@ function drawRoute(){
     L.polyline(seg, {color:"#2fe08a", weight:5, opacity:.9}).addTo(MAP.route);
   }
 }
+// Where Kismet was down: dashed red from the last fix before to the first after.
+function drawGaps(gaps){
+  const key = gaps.map(g => g.start).join(",");
+  if(key === MAP.gapKey) return;
+  MAP.gapKey = key;
+  MAP.gapLayer.clearLayers();
+  for(const g of gaps){
+    const why = g.crash ? `Kismet crashed${g.signal ? " (" + esc(g.signal) + ")" : ""} and was restarted`
+                        : "Kismet wasn't answering";
+    const pop = `<b>No data for ${dur(g.secs)}</b><br>${esc(clock(g.start))} – ${esc(clock(g.end))}<br>${why}`;
+    const pts = [g.a, g.b].filter(p => p);
+    if(pts.length === 2)
+      L.polyline(pts, {color:"#ff5c6c", weight:5, opacity:.9, dashArray:"8 8"}).bindPopup(pop).addTo(MAP.gapLayer);
+    for(const p of pts)
+      L.circleMarker(p, {radius:5, weight:2, color:"#ff5c6c", fillColor:"#000", fillOpacity:.8}).bindPopup(pop).addTo(MAP.gapLayer);
+  }
+}
 async function loadTrack(){
   let j;
   try{ j = await (await fetch(`/api/track?id=${MAP.id}&from=${MAP.n}`, {cache:"no-store"})).json(); }
@@ -1719,6 +1826,7 @@ async function loadTrack(){
   MAP.pts = MAP.pts.concat(j.points);
   MAP.n = j.total;
   if(j.points.length || j.from === 0) drawRoute();
+  drawGaps(j.gaps || []);
   $("mapMiles").textContent = Number(j.miles).toFixed(1);
   $("mapSpeed").textContent = j.speed_mph ?? 0;
   MAP.pos = j.pos;
