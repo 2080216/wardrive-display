@@ -370,7 +370,7 @@ with any receiver gpsd supports.
 
 Click the GPS tile for the full details: a **sky plot** (where each satellite
 is overhead, green = locked, dot size = signal), position with an
-OpenStreetMap link, altitude, speed, heading, estimated accuracy (± ft),
+Organic Maps link, altitude, speed, heading, estimated accuracy (± ft),
 HDOP/PDOP with a plain-English rating, GPS time, the receiver gpsd is using,
 and a table of every satellite's signal, elevation, azimuth and status.
 

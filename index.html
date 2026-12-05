@@ -1875,7 +1875,7 @@ async function loadGps(){
   const spd = mode < 2 ? null : t.speed != null ? t.speed * 2.2369363 : k.speed_mph;
   const acc = t.eph ?? (t.epx != null && t.epy != null ? Math.max(t.epx, t.epy) : null);
   const head = t.track != null && (spd || 0) > 1 ? `${Math.round(t.track)}° ${COMPASS[Math.round(t.track / 22.5) % 16]}` : "—";
-  const osm = lat != null ? `<a href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=17/${lat}/${lon}" target="_blank" rel="noopener">Open in OpenStreetMap ↗</a>` : "";
+  const osm = lat != null ? `<a href="${omapsUrl(lat, lon, "My position", 17)}" target="_blank" rel="noopener">Open in Organic Maps ↗</a>` : "";
   const when = t.time ? new Date(t.time) : null;
   const dev = (j.devices || [])[0];
   $("gpsInfo").innerHTML =
@@ -2390,8 +2390,24 @@ if(threatDlg) threatDlg.addEventListener("click", ev => {
   if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) threatDlg.close();
 });
 // --- Drones / UAVs ---------------------------------------------------------
-function osmLink(loc, label){
-  return loc ? `<a href="https://www.openstreetmap.org/?mlat=${loc[0]}&mlon=${loc[1]}#map=16/${loc[0]}/${loc[1]}" target="_blank" rel="noopener">${label} ↗</a>` : "";
+// Organic Maps short link (its "ge0" format): https://omaps.app/<zoom+9 coord chars>/<name>.
+// Opens the Organic Maps app on a phone, or omaps.app's web page elsewhere.
+function omapsUrl(lat, lon, name, zoom = 16){
+  const GE0 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  const z = zoom <= 4 ? 0 : zoom >= 19.75 ? 63 : Math.floor((zoom - 4) * 4);
+  const M = 2 ** 30 - 1;
+  let la = (lat + 90) / 180 * M; la = la < 0 ? 0 : la > M ? M : Math.floor(la + .5);
+  let lo = ((lon % 360 + 540) % 360) / 360 * (M + 1) + .5; lo = lo <= 0 || lo >= M + 1 ? 0 : Math.floor(lo);
+  let s = GE0[z];
+  for(let sh = 27; sh >= 3; sh -= 3){   // 9 chars: interleave 3 lat + 3 lon bits each
+    const a = la >> sh & 7, b = lo >> sh & 7;
+    s += GE0[(a>>2&1)<<5 | (b>>2&1)<<4 | (a>>1&1)<<3 | (b>>1&1)<<2 | (a&1)<<1 | (b&1)];
+  }
+  const n = name ? "/" + [...String(name)].map(c => c === " " ? "_" : c === "_" ? "%20" : encodeURIComponent(c)).join("") : "";
+  return `https://omaps.app/${s}${n}`;
+}
+function mapLink(loc, label){
+  return loc ? `<a href="${omapsUrl(loc[0], loc[1], label)}" target="_blank" rel="noopener">${label} ↗</a>` : "";
 }
 const DRONE_ICON = {remoteid:"🛰️", dji:"🛸", uav:"🛸", oui:"🚁"};
 const DRONE_TAG = {remoteid:"Remote ID", dji:"DJI DroneID", uav:"UAV", oui:"name match"};
@@ -2431,8 +2447,8 @@ function renderDrones(){
   if(!items.length){ body.innerHTML = `<div class="btempty">No drones detected.</div>`; return; }
   body.innerHTML = items.map(d => {
     const title = esc((d.maker || "Drone") + (d.model ? " " + d.model : "")) || "Drone";
-    const where = osmLink(d.drone_loc || d.heard_loc, d.drone_loc ? "Drone location" : "Where heard");
-    const links = [where, osmLink(d.op_loc, "Operator"), osmLink(d.home_loc, "Takeoff/home")].filter(Boolean);
+    const where = mapLink(d.drone_loc || d.heard_loc, d.drone_loc ? "Drone location" : "Where heard");
+    const links = [where, mapLink(d.op_loc, "Operator"), mapLink(d.home_loc, "Takeoff/home")].filter(Boolean);
     const bits = [];
     if(d.serial) bits.push("S/N " + esc(d.serial));
     if(d.operator_id) bits.push("Operator " + esc(d.operator_id));
