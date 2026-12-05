@@ -1565,7 +1565,7 @@ def _fox_gps():
 
 # Footprint: everywhere you've seen one device, searched from your own WigleCSV
 # logs (footprint.py), in two scopes: "latest" = the logs directly in Kismet's
-# log folder (the drive in progress), "uploaded" = Split/uploaded, where all
+# log folder (the drive in progress), "uploaded" = ~/WARDRIVES/uploaded, where all
 # finished logs end up. Override with config [footprint] latest / uploaded.
 def _footprint_scopes():
     log_dir = ""
@@ -1576,7 +1576,7 @@ def _footprint_scopes():
         pass
     split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
     latest = split(_site_opt("footprint", "latest")) or [log_dir or "~/WARDRIVES"]
-    uploaded = split(_site_opt("footprint", "uploaded")) or ["~/WARDRIVES/Split/uploaded"]
+    uploaded = split(_site_opt("footprint", "uploaded")) or ["~/WARDRIVES/uploaded"]
     return {"latest": (latest, False), "uploaded": (uploaded, True)}
 
 

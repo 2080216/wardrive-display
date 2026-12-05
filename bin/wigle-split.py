@@ -16,13 +16,13 @@ Standard library only, to match the rest of this project.
 
 Examples:
   # Combine everything under a folder into 25 MB sections in ./wigle-sections/
-  python3 bin/wigle-split.py ~/WARDRIVES/Split/uploaded
+  python3 bin/wigle-split.py ~/WARDRIVES/uploaded
 
   # Specific drives, 20 MB sections, custom output dir and name
   python3 bin/wigle-split.py --max-mb 20 --out /tmp/up --name iowa a.wiglecsv b.wiglecsv
 
   # See the plan without writing anything
-  python3 bin/wigle-split.py --dry-run ~/WARDRIVES/Split/uploaded
+  python3 bin/wigle-split.py --dry-run ~/WARDRIVES/uploaded
 """
 
 import argparse
