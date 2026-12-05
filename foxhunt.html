@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxhunt</title>
+<link rel="icon" href="/app/icon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#000000">
+<style>
+  :root{
+    --bg:#000; --panel:#1c1c1f; --panel2:#141416; --edge:#2a2a2f;
+    --ink:#ececee; --dim:#8e8e96;
+    --wifi:#14c8ff; --bt:#e0701a; --mesh:#9b7bff; --drone:#ff9f1c; --good:#2fe08a; --bad:#ff5c6c; --gps:#ffce54;
+    color-scheme:dark;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  *{scrollbar-width:thin;scrollbar-color:#3a3a40 transparent}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--ink);font:14px/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;
+       display:flex;flex-direction:column;overflow:hidden}
+  header{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;border-bottom:1px solid var(--edge);background:var(--panel2)}
+  h1{font-size:16px;letter-spacing:.04em;margin-right:6px}
+  .chip{border:1px solid var(--edge);background:var(--panel);color:var(--ink);border-radius:999px;padding:4px 11px;
+        font:inherit;font-size:12px;cursor:pointer}
+  .chip[aria-pressed="true"]{border-color:var(--ink);background:#2a2a30}
+  .stat{font-size:12px;color:var(--dim);border:1px solid var(--edge);border-radius:999px;padding:3px 9px}
+  .stat.ok{color:var(--good);border-color:color-mix(in srgb,var(--good) 40%,var(--edge))}
+  .stat.warn{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 40%,var(--edge))}
+  input[type=search]{background:var(--panel);border:1px solid var(--edge);color:var(--ink);border-radius:999px;
+        padding:4px 11px;font:inherit;font-size:12px;width:170px}
+  .spacer{flex:1}
+  main{flex:1;display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);min-height:0}
+  #list{overflow:auto;border-right:1px solid var(--edge)}
+  .row{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px 12px;
+       border-bottom:1px solid #18181b;cursor:pointer}
+  .row:hover{background:#121215}
+  .row.sel{background:#1d1d24;box-shadow:inset 3px 0 0 var(--ink)}
+  .ic{font-size:16px;text-align:center}
+  .nm{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .prod{font-size:12px;color:#c9d6ff}
+  .sub{font-size:11.5px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .badge{display:inline-block;font-size:10.5px;font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}
+  .badge.high{background:color-mix(in srgb,var(--bad) 22%,transparent);color:var(--bad)}
+  .badge.watch{background:color-mix(in srgb,var(--gps) 20%,transparent);color:var(--gps)}
+  .badge.info{background:#25252c;color:#c9c9d1}
+  .sig{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .sig b{font-size:14px}
+  .bar{height:4px;border-radius:3px;background:#222;margin-top:4px;width:90px;margin-left:auto;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,#3b6cff,#2fe08a,#ffce54,#ff5c6c)}
+  .k-wifi .ic{color:var(--wifi)} .k-bt .ic{color:var(--bt)} .k-mesh .ic{color:var(--mesh)} .k-drone .ic{color:var(--drone)}
+  #hunt{display:flex;flex-direction:column;min-height:0;padding:10px 12px;gap:8px;overflow:auto}
+  #tname{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #tsub{font-size:12px;color:var(--dim)}
+  #radarWrap{flex:1;min-height:220px;display:flex;align-items:center;justify-content:center}
+  canvas{max-width:100%;max-height:100%}
+  .readouts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  .ro{background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:6px 8px;text-align:center}
+  .ro .v{font-size:20px;font-weight:800;font-variant-numeric:tabular-nums}
+  .ro .l{font-size:10.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .warmer{color:var(--good)} .colder{color:var(--bad)} .steady{color:var(--dim)}
+  #hint{font-size:12px;color:var(--dim);min-height:16px}
+  .empty{color:var(--dim);padding:24px;text-align:center}
+  .btns{display:flex;gap:6px}
+  @media (max-width:760px){ main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.2fr)} #list{border-right:0;border-bottom:1px solid var(--edge)} }
+</style>
+</head>
+<body>
+<header>
+  <h1>🦊 Foxhunt</h1>
+  <button class="chip" data-f="all" aria-pressed="true">All</button>
+  <button class="chip" data-f="wifi" aria-pressed="false">WiFi</button>
+  <button class="chip" data-f="bt" aria-pressed="false">Bluetooth</button>
+  <button class="chip" data-f="mesh" aria-pressed="false">Mesh</button>
+  <button class="chip" data-f="drone" aria-pressed="false">Drones</button>
+  <button class="chip" data-f="known" aria-pressed="false" title="Cameras, trackers, glasses, phones, drones…">Known</button>
+  <input type="search" id="q" placeholder="name, MAC, maker…">
+  <span class="spacer"></span>
+  <span class="stat" id="gpsStat">GPS …</span>
+  <span class="stat" id="meshStat" title="Meshtastic radio (AIO via meshtasticd, or a USB Meshtastic device)">Mesh …</span>
+  <span class="stat" id="count">0</span>
+</header>
+<main>
+  <section id="list" aria-label="Signals, strongest first"><div class="empty">Listening…</div></section>
+  <section id="hunt" aria-live="polite">
+    <div>
+      <div id="tname">Pick a signal to hunt</div>
+      <div id="tsub">Strongest signals are at the top of the list. Click one to track it.</div>
+    </div>
+    <div id="radarWrap"><canvas id="radar" width="520" height="520" aria-label="Radar: you are at the centre, north is up"></canvas></div>
+    <div class="readouts">
+      <div class="ro"><div class="v" id="rRssi">–</div><div class="l">Signal dBm</div></div>
+      <div class="ro"><div class="v" id="rTrend">–</div><div class="l">Trend</div></div>
+      <div class="ro"><div class="v" id="rDist">–</div><div class="l">Distance (est.)</div></div>
+      <div class="ro"><div class="v" id="rBear">–</div><div class="l">Direction</div></div>
+    </div>
+    <div id="hint"></div>
+    <div class="btns">
+      <button class="chip" id="stopBtn" hidden>Stop hunt</button>
+      <button class="chip" id="beepBtn" aria-pressed="false" title="Geiger-style clicks: faster when the signal is stronger">🔈 Clicks off</button>
+    </div>
+  </section>
+</main>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const ICON = {wifi:"📶", bt:"ᛒ", mesh:"📡", drone:"🛸"};
+let filter = "all", items = [], target = null, local = true, hunt = null;
+
+document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => {
+  filter = b.dataset.f;
+  document.querySelectorAll("[data-f]").forEach(x => x.setAttribute("aria-pressed", x === b));
+  render();
+});
+$("#q").oninput = render;
+
+function esc(s){ return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function ft(d){ if(!d) return "–"; const f = d.est; return f >= 5280 ? (f/5280).toFixed(1)+" mi" : f+" ft"; }
+function pct(r){ return Math.max(0, Math.min(100, (r + 100) * 1.6)); }
+
+function render(){
+  const q = $("#q").value.trim().toLowerCase();
+  const rows = items.filter(d => {
+    if (filter === "known" && !d.watch) return false;
+    if (["wifi","bt","mesh","drone"].includes(filter) && d.kind !== filter) return false;
+    if (q && !`${d.name} ${d.mac} ${d.manuf} ${d.watch_label||""} ${d.prod||""}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  $("#count").textContent = `${rows.length} heard`;
+  if (!rows.length){ $("#list").innerHTML = `<div class="empty">Nothing matching heard in the last minute.</div>`; return; }
+  $("#list").innerHTML = rows.slice(0, 400).map(d => `
+    <div class="row k-${d.kind}${d.key === target ? " sel" : ""}" data-k="${esc(d.key)}" title="${esc(d.watch_note || "")}">
+      <div class="ic" title="${esc(d.kind)}">${d.prod_icon || ICON[d.kind] || "•"}</div>
+      <div><div class="nm">${esc(d.name || d.prod || d.mac)}${d.watch ? `<span class="badge ${esc(d.watch_sev)}">${esc(d.watch_label)}</span>` : ""}</div>
+        ${d.prod && d.prod !== d.name ? `<div class="prod" title="Identified from: ${esc(d.prod_how)}">${esc(d.prod)}</div>` : ""}
+        <div class="sub">${esc([d.mac, d.manuf, d.type, d.age > 5 ? d.age + "s ago" : ""].filter(Boolean).join(" · "))}</div></div>
+      <div class="sig"><b>${d.rssi ?? "–"}</b> dBm · ~${ft(d.dist_ft)}<div class="bar"><i style="width:${pct(d.rssi ?? -100)}%"></i></div></div>
+    </div>`).join("");
+  $("#list").querySelectorAll(".row").forEach(r => r.onclick = () => pick(r.dataset.k));
+}
+
+async function pick(key){
+  if (!local){ $("#hint").textContent = "Only the uConsole itself can choose what to hunt (this is a read-only view)."; return; }
+  target = key;
+  await fetch("/api/foxhunt/target", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key})});
+  render(); pollHunt();
+}
+$("#stopBtn").onclick = () => pick("");
+
+async function pollSignals(){
+  try{
+    const r = await (await fetch("/api/foxhunt/signals")).json();
+    items = r.items || []; target = r.target; local = r.local !== false;
+    const m = r.mesh || {};
+    $("#meshStat").textContent = "Mesh: " + (m.status === "connected" ? `${m.nodes} node(s)` : (m.status || "off"));
+    $("#meshStat").className = "stat " + (m.status === "connected" ? "ok" : "");
+    $("#meshStat").title = m.where ? `Meshtastic radio: ${m.where}` : "No Meshtastic radio (start one with: mesh-radio meshtastic, or plug in a USB Meshtastic device)";
+    if (r.error) $("#count").title = r.error;
+    render();
+  }catch(e){ $("#count").textContent = "server offline"; }
+}
+
+const CARD = ["N","NE","E","SE","S","SW","W","NW"];
+async function pollHunt(){
+  try{ hunt = await (await fetch("/api/foxhunt/hunt")).json(); }catch(e){ return; }
+  const t = hunt.target;
+  $("#stopBtn").hidden = !t;
+  $("#gpsStat").textContent = hunt.me && hunt.me.fix ? "GPS fix" : "No GPS fix";
+  $("#gpsStat").className = "stat " + (hunt.me && hunt.me.fix ? "ok" : "warn");
+  if (!t){
+    $("#tname").textContent = "Pick a signal to hunt";
+    $("#tsub").textContent = "Strongest signals are at the top of the list. Click one to track it.";
+    for (const id of ["#rRssi","#rTrend","#rDist","#rBear"]) $(id).textContent = "–";
+    $("#hint").textContent = ""; return;
+  }
+  $("#tname").innerHTML = `${t.prod_icon || ICON[t.kind] || ""} ${esc(t.name || t.prod || t.mac)}${t.watch ? ` <span class="badge ${esc(t.watch_sev)}">${esc(t.watch_label)}</span>` : ""}`;
+  $("#tsub").textContent = [t.prod, t.mac, t.manuf, t.watch_note].filter(Boolean).join(" · ");
+  $("#rRssi").textContent = hunt.rssi_smooth ?? "–";
+  const tr = $("#rTrend");
+  tr.textContent = {warmer:"▲ warmer", colder:"▼ colder", steady:"● steady"}[hunt.trend] || "–";
+  tr.className = "v " + hunt.trend;
+  const dist = hunt.dist_reported_ft != null ? {est: hunt.dist_reported_ft} : hunt.dist_ft;
+  $("#rDist").textContent = dist ? ft(dist) : "–";
+  $("#rDist").title = hunt.dist_ft ? `signal-based range ${hunt.dist_ft.lo}–${hunt.dist_ft.hi} ft` : "";
+  if (hunt.bearing != null){
+    $("#rBear").textContent = `${hunt.bearing}° ${CARD[Math.round(hunt.bearing / 45) % 8]}`;
+    $("#rBear").title = hunt.bearing_src === "reported" ? "From the position the target broadcasts" : `From the signal gradient (${hunt.conf} confidence)`;
+  } else $("#rBear").textContent = "–";
+  let hint;
+  if (!hunt.me.fix) hint = "No GPS fix: distance and trend only. Direction needs GPS.";
+  else if (hunt.bearing_src === "reported") hint = "Exact: the target broadcasts its own GPS position.";
+  else if (hunt.bearing == null) hint = `Walk 15–30 m in a straight line, then turn and walk another way. Direction appears once the signal changes along your path (${hunt.spread_m || 0} m covered, ${hunt.samples_n} samples).`;
+  else hint = `Direction from your path: ${hunt.conf} confidence (${hunt.spread_m} m covered). Walk toward it and watch the trend; keep zig-zagging to refine.`;
+  if (hunt.age != null && hunt.age > 15) hint = `Not heard for ${Math.round(hunt.age)} s. ` + hint;
+  $("#hint").textContent = hint;
+  clicks();
+}
+
+// ---- radar --------------------------------------------------------------------
+const cv = $("#radar"), cx = cv.getContext("2d");
+function rssiColor(r){ const p = Math.max(0, Math.min(1, (r + 95) / 55)); return `hsl(${(1 - p) * 230},90%,55%)`; }
+function fit(){ const w = $("#radarWrap"); const s = Math.max(200, Math.min(w.clientWidth, w.clientHeight)) | 0;
+  if (cv.width !== s){ cv.width = s; cv.height = s; } }
+let sweep = 0;
+function draw(){
+  fit();
+  const W = cv.width, R = W / 2 - 14, C = W / 2;
+  cx.clearRect(0, 0, W, W);
+  // range: enough for the trail and the estimate
+  let maxM = 15;
+  const h = hunt || {};
+  for (const p of h.trail || []) maxM = Math.max(maxM, Math.hypot(p[0], p[1]) * 1.15);
+  const dEst = h.dist_reported_ft != null ? h.dist_reported_ft / 3.28084 : (h.dist_ft ? h.dist_ft.est / 3.28084 : 0);
+  if (dEst) maxM = Math.max(maxM, Math.min(dEst * 1.25, 2000));
+  const sc = R / maxM;
+  // rings + labels
+  cx.strokeStyle = "#1f3a2a"; cx.fillStyle = "#4f8f6a"; cx.lineWidth = 1; cx.font = "11px system-ui";
+  for (let i = 1; i <= 4; i++){
+    cx.beginPath(); cx.arc(C, C, R * i / 4, 0, 7); cx.stroke();
+    cx.fillText(Math.round(maxM * i / 4 * 3.28084) + " ft", C + 4, C - R * i / 4 + 12);
+  }
+  cx.beginPath(); cx.moveTo(C - R, C); cx.lineTo(C + R, C); cx.moveTo(C, C - R); cx.lineTo(C, C + R); cx.stroke();
+  cx.fillStyle = "#9fdcb8"; cx.font = "bold 12px system-ui"; cx.fillText("N", C - 4, 12);
+  // sweep
+  sweep = (sweep + 0.03) % (Math.PI * 2);
+  const g = cx.createConicGradient ? cx.createConicGradient(sweep - Math.PI / 2 - 0.6, C, C) : null;
+  if (g){ g.addColorStop(0, "rgba(47,224,138,0)"); g.addColorStop(0.1, "rgba(47,224,138,.18)"); g.addColorStop(0.1001, "rgba(47,224,138,0)");
+    cx.fillStyle = g; cx.beginPath(); cx.arc(C, C, R, 0, 7); cx.fill(); }
+  // trail coloured by signal
+  for (const p of h.trail || []){
+    const x = C + p[0] * sc, y = C - p[1] * sc;
+    cx.fillStyle = rssiColor(p[2]); cx.globalAlpha = Math.max(0.25, 1 - p[3] / 600);
+    cx.beginPath(); cx.arc(x, y, 3, 0, 7); cx.fill();
+  }
+  cx.globalAlpha = 1;
+  // you
+  cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(C, C, 4, 0, 7); cx.fill();
+  if (h.me && h.me.heading != null){
+    const a = (h.me.heading - 90) * Math.PI / 180;
+    cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.beginPath(); cx.moveTo(C, C); cx.lineTo(C + Math.cos(a) * 18, C + Math.sin(a) * 18); cx.stroke();
+  }
+  // target
+  const pulse = (Date.now() % 1400) / 1400;
+  if (h.target){
+    if (h.bearing != null){
+      const a = (h.bearing - 90) * Math.PI / 180;
+      const dm = h.target_pos ? Math.hypot(h.target_pos.x, h.target_pos.y) : (dEst || maxM * 0.6);
+      const r = Math.min(R, dm * sc);
+      const tx = C + Math.cos(a) * r, ty = C + Math.sin(a) * r;
+      const spread = {high: 0.18, medium: 0.4, low: 0.75}[h.conf] || 0.2;
+      if (h.bearing_src !== "reported"){   // uncertainty wedge
+        cx.fillStyle = "rgba(255,92,108,.12)"; cx.beginPath(); cx.moveTo(C, C);
+        cx.arc(C, C, R, a - spread, a + spread); cx.closePath(); cx.fill();
+      }
+      cx.strokeStyle = "rgba(255,92,108,.55)"; cx.lineWidth = 1.5; cx.setLineDash([4, 4]);
+      cx.beginPath(); cx.moveTo(C, C); cx.lineTo(tx, ty); cx.stroke(); cx.setLineDash([]);
+      cx.fillStyle = "#ff5c6c"; cx.beginPath(); cx.arc(tx, ty, 7, 0, 7); cx.fill();
+      cx.strokeStyle = `rgba(255,92,108,${1 - pulse})`; cx.lineWidth = 2;
+      cx.beginPath(); cx.arc(tx, ty, 7 + pulse * 22, 0, 7); cx.stroke();
+    } else if (dEst){
+      // no direction yet: a beacon ring at the estimated distance
+      const r = Math.min(R, dEst * sc);
+      cx.strokeStyle = `rgba(255,92,108,${0.35 + 0.4 * (1 - pulse)})`; cx.lineWidth = 3 + 4 * (1 - pulse);
+      cx.beginPath(); cx.arc(C, C, r, 0, 7); cx.stroke();
+    }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+// ---- optional geiger clicks (off by default) -------------------------------------
+let actx = null, beeping = false, nextClick = 0;
+$("#beepBtn").onclick = () => {
+  beeping = !beeping; $("#beepBtn").setAttribute("aria-pressed", beeping);
+  $("#beepBtn").textContent = beeping ? "🔊 Clicks on" : "🔈 Clicks off";
+  if (beeping && !actx) actx = new AudioContext();
+};
+function clicks(){
+  if (!beeping || !actx || !hunt || hunt.rssi_smooth == null) return;
+  const p = Math.max(0, Math.min(1, (hunt.rssi_smooth + 95) / 55));
+  const n = Math.round(1 + p * 9);              // clicks per second
+  for (let i = 0; i < n; i++){
+    const t = actx.currentTime + i / n;
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.frequency.value = 900 + p * 900; g.gain.setValueAtTime(0.15, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+    o.connect(g).connect(actx.destination); o.start(t); o.stop(t + 0.04);
+  }
+}
+
+pollSignals(); pollHunt();
+setInterval(pollSignals, 2000);
+setInterval(pollHunt, 1000);
+</script>
+</body>
+</html>

@@ -78,6 +78,7 @@
   }
   button:hover{color:var(--ink);border-color:var(--miles)}
   .controls{display:flex;gap:8px;align-items:center}
+  .prodn{white-space:nowrap}
   .ctl{font-weight:700;letter-spacing:.06em;padding:8px 18px;border-radius:999px}
   .ctl.pause{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 45%,var(--edge))}
   .ctl.pause:hover{border-color:var(--gps)}
@@ -639,6 +640,7 @@
       <button id="dronePill" class="ctl" title="Drones / Remote ID broadcasts nearby — click to view">🛸 <span id="droneCount">0</span></button>
       <button id="threatPill" class="ctl" title="Wireless attacks detected — click to view">🛡️ <span id="threatCount">0</span></button>
       <button id="loraPill" class="ctl" title="LoRa / mesh nodes from the Cardputer bridge">📡 <span id="loraCount">0</span> LoRa</button>
+      <button id="foxBtn" class="ctl" title="Foxhunt: list signals strongest-first and track one down with GPS (opens a window)">🦊 Foxhunt</button>
     </div>
     <div class="status"><span class="lanurl" id="lanUrl" hidden></span><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
   </header>
@@ -1158,7 +1160,7 @@ const KINDS = {
   wifi: {
     title: "WIFI NETWORKS", url: "/api/wifi", noun: "networks",
     search: "Search network name, BSSID or maker…",
-    match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
+    match: (d, q) => [d.name, d.mac, d.manuf, d.prod].some(x => (x || "").toLowerCase().includes(q)),
     filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["hidden","Hidden"],["open","Open"],["wpa3","WPA3"],
               ["b24","2.4 GHz"],["b5","5 GHz"],["b6","6 GHz"],["now","Nearby now"]],
     filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !d.hidden : f === "hidden" ? d.hidden : f === "open" ? d.security === "Open"
@@ -1169,11 +1171,11 @@ const KINDS = {
       clients:(a,b) => b.clients - a.clients,
       channel:(a,b) => (parseInt(a.channel)||999) - (parseInt(b.channel)||999),
     }),
-    head: `<th>Network</th><th class="hide-sm">Maker</th><th>Security</th><th class="nc hide-sm">Channel</th>
+    head: `<th>Network</th><th class="hide-sm">Product / maker</th><th>Security</th><th class="nc hide-sm">Channel</th>
            <th class="nc hide-sm">Clients</th><th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
     row: (d, now) => `
       <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
-      <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+      <td class="hide-sm">${prodCell(d)}</td>
       <td><span class="tbadge ${esc(d.security.toLowerCase())}" title="${esc(d.crypt || "no encryption")}">${esc(d.security)}${d.enterprise ? " Ent" : ""}</span>${d.wps ? '<span class="xtra">WPS on</span>' : ""}</td>
       <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra">${d.band} GHz</span>` : ""}</td>
       <td class="nc hide-sm">${d.clients ? fmt(d.clients) : '<span class="dim">0</span>'}</td>
@@ -1182,19 +1184,19 @@ const KINDS = {
   bt: {
     title: "BLUETOOTH DEVICES", url: "/api/bluetooth", noun: "devices",
     search: "Search name, MAC or maker…",
-    match: (d, q) => d.name.toLowerCase().includes(q) || d.mac.toLowerCase().includes(q) || d.manuf.toLowerCase().includes(q),
+    match: (d, q) => [d.name, d.mac, d.manuf, d.prod].some(x => (x || "").toLowerCase().includes(q)),
     filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"]],
     filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name : f === "tracker" ? btKind(d.type) === "tracker"
       : f === "ble" ? btKind(d.type) !== "classic" : f === "classic" ? btKind(d.type) === "classic" : true,
     sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["first","First seen"],["packets","Packets"]],
     cmp: common,
-    head: `<th>Device</th><th class="hide-sm">Maker</th><th>Type</th><th class="nc">Signal</th>
+    head: `<th>Device</th><th class="hide-sm">Product / maker</th><th>Type</th><th class="nc">Signal</th>
            <th class="nc">Last seen</th><th class="nc hide-sm">First seen</th><th class="nc hide-sm">Packets</th>`,
     row: (d, now) => {
       const k = btKind(d.type), label = k === "tracker" ? "Tracker" : k === "classic" ? "Classic" : "BLE";
       return `
       <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
-      <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+      <td class="hide-sm">${prodCell(d)}</td>
       <td><span class="tbadge ${k}" title="${esc(d.type)}">${label}</span></td>
       ${sigCell(d)}${timeCells(d, now)}<td class="nc hide-sm">${fmt(d.packets)}</td>`;
     },
@@ -1203,12 +1205,12 @@ const KINDS = {
 KINDS.all = {
   title: "ALL DEVICES", url: "/api/all-devices", noun: "devices",
   search: "Search name, MAC, maker or type…",
-  match: (d, q) => [d.name, d.mac, d.manuf, d.detail].some(x => (x || "").toLowerCase().includes(q)),
+  match: (d, q) => [d.name, d.mac, d.manuf, d.detail, d.prod].some(x => (x || "").toLowerCase().includes(q)),
   filters: [["all","All"],["flagged","⚠ Flagged"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"]],
   filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name && !d.hidden : (f === "wifi" || f === "bt" || f === "other") ? d.kind === f : true,
   sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["kind","Type"],["first","First seen"]],
   cmp: Object.assign({}, common, {kind:(a,b) => a.kind.localeCompare(b.kind) || b.last - a.last}),
-  head: `<th>Device</th><th>Type</th><th class="hide-sm">Maker</th><th class="hide-sm">Details</th>
+  head: `<th>Device</th><th>Type</th><th class="hide-sm">Product / maker</th><th class="hide-sm">Details</th>
          <th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
   row: (d, now) => {
     const label = {wifi:"WiFi", bt:"Bluetooth", other:"Other"}[d.kind] || d.kind;
@@ -1218,7 +1220,7 @@ KINDS.all = {
     return `
     <td><span class="dn${anon ? " anon" : ""}">${nm}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
     <td><span class="kbadge ${esc(d.kind)}">${label}</span>${tracker ? ' <span class="tbadge tracker">Tracker</span>' : ""}</td>
-    <td class="hide-sm">${d.manuf ? esc(d.manuf) : '<span class="dim">—</span>'}</td>
+    <td class="hide-sm">${prodCell(d)}</td>
     <td class="hide-sm dim">${esc(d.detail || "")}</td>
     ${sigCell(d)}${timeCells(d, now)}`;
   },
@@ -2311,6 +2313,12 @@ const WATCH_ICON = {flock:"📷", axon:"🎥", pineapple:"🍍", ring:"🔔", mo
   flipper:"🐬", glasses:"🕶️", biscuit:"🍪", airtag:"🏷️", samsung_tag:"🏷️", tile:"🏷️"};
 const WATCHN = {seen:new Set(), primed:false, muted:false, ctx:null};
 try{ WATCHN.muted = localStorage.getItem("watch_mute") === "1"; }catch(e){}
+// Fing-style product guess (devid.py): icon + product, maker underneath.
+function prodCell(d) {
+  const maker = d.manuf && d.manuf !== d.prod ? `<span class="xtra">${esc(d.manuf)}</span>` : "";
+  if (d.prod) return `<span class="prodn" title="Identified from: ${esc(d.prod_how || "")}">${d.prod_icon ? d.prod_icon + " " : ""}${esc(d.prod)}</span>${maker}`;
+  return d.manuf ? esc(d.manuf) : '<span class="dim">—</span>';
+}
 function watchBadge(d){
   return d && d.watch
     ? `<span class="wbadge${d.watch_sev === "high" ? " high" : ""}" title="${esc(d.watch_note || "")}">${esc(d.watch_label || WATCH_LABEL[d.watch] || d.watch)}</span>`
@@ -2759,6 +2767,13 @@ if($("loraPill")) $("loraPill").onclick = () => openDev("lora");
 setInterval(tick, 1000);
 setInterval(loadAdapters, 3000);
 setInterval(loadRankings, 15000);
+</script>
+<script>
+// Foxhunt opens in its own window (or re-focuses it).
+document.getElementById("foxBtn").addEventListener("click", () => {
+  const w = window.open("/foxhunt", "foxhunt", "width=1100,height=720");
+  if (w) w.focus(); else location.href = "/foxhunt";
+});
 </script>
 </body>
 </html>

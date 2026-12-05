@@ -334,6 +334,82 @@ flag means "worth a look," not proof. Signatures come from Quartermaster's
 Recon. Trackers are BLE, so they only appear when Kismet is capturing Bluetooth
 LE.
 
+## Device identification (Fing-style)
+
+The WiFi, Bluetooth and All-devices lists (and the Foxhunt) show a **Product**
+for each device with an icon (📱 phone, 🎧 earbuds, 📺 TV, 🖨️ printer, 🚗 car,
+📶 router, 🎮 console, ⌚ watch, ❤️ fitness, 🔌 smart-home …). Hover it to see
+what the guess is based on.
+
+Fing and UniFi identify devices on *your own* network by querying them. A wardrive
+only listens, so `devid.py` works from what devices broadcast, most specific first:
+
+1. **Exact model broadcasts:**
+   - **WiFi WPS identity**: many routers, extenders, printers and TVs beacon their maker,
+     model name and number (e.g. *NETGEAR R7000*, *HP OfficeJet Pro 9015*); clients
+     can include it in probes.
+   - **Google Fast Pair** model ID (BLE service data `FE2C`, sent while pairable): the
+     exact earbuds/speaker, from ~490 known models (unknown IDs are still shown).
+   - **Samsung Galaxy Buds** model from Samsung's EasySetup advert.
+   - **Microsoft Swift Pair** beacons, which carry the accessory's own display name.
+   - **Apple Continuity adverts**: the exact AirPods / Beats model, and iPhone / Mac,
+     Apple Watch, Apple TV / HomePod and Find My devices.
+2. **Device and network names**: `[TV] Samsung…`, `HP-Print-…`, `DIRECT-…-Roku`,
+   `Galaxy Buds…`, `Tesla…`, `Xfinity…`, `ESP_…` and many more.
+3. **Classic Bluetooth device class** (phone, laptop, headset, car audio, …), then
+   **Bluetooth service IDs and company IDs**, from the official Bluetooth SIG lists
+   bundled in `data/` (about 4,000 companies). Fast Pair / Galaxy Buds model IDs
+   (`data/ble_models.json`) are community-collected (RogueMaster Flipper firmware tables). Companies that make one kind of thing
+   (Bose, Garmin, Tile, Sonos…) map to a category.
+4. **The MAC maker** (Kismet's OUI lookup), or a **randomized (private) MAC**: on a
+   WiFi client, that's usually a phone.
+
+It's a best guess from spoofable data, and devices with random MACs and no name
+often can't be identified.
+
+## Foxhunt (find a transmitter)
+
+The **🦊 Foxhunt** button opens a separate window listing everything heard in the
+last minute, **strongest signal first**: WiFi access points and clients, Bluetooth /
+BLE devices, drones, and Meshtastic nodes. Each row shows the signal (dBm), a rough
+distance in feet, and what it probably is: **cameras** (Hikvision, Dahua, Axis,
+Reolink, Wyze, Arlo, Ring, Blink, Eufy, Nest, GoPro…), **Meta / Ray-Ban glasses**,
+**trackers** (AirTag, Tile, SmartTag), **Flipper / Flock / Axon** gear, **drones**,
+and **phones** (phone-maker BLE adverts and WiFi clients, or a randomized MAC, which
+is usually a phone). Filter by kind or *Known*, or search by name/MAC/maker.
+
+Click a row to hunt it. A north-up **radar** puts you at the centre and draws your
+walking trail coloured by signal strength (blue = weak, red = strong). The readouts
+show:
+
+- **Signal** (median of the last few readings) and **trend**: ▲ warmer / ▼ colder,
+  from the last 15 s.
+- **Distance (est.)**: log-distance path-loss estimate in feet; hover for the range.
+  Walls and bodies move it a lot, so treat it as "about".
+- **Direction**: the uConsole's antennas hear all directions equally, so direction
+  comes from **walking**. Once you've covered 10–15 m, a plane is fitted to signal
+  vs. position, and its slope points toward the source. The red wedge is the
+  uncertainty: it narrows as you cover more ground (zig-zag for best results).
+  Needs a GPS fix.
+- If the target **broadcasts its own position** (a Meshtastic node sharing its
+  location, a drone with Remote ID), bearing and distance are exact.
+
+Optional Geiger-style clicks speed up as the signal gets stronger. Only the machine
+running the dashboard can choose the target; other viewers get a read-only view.
+
+**Meshtastic.** The Foxhunt reads nodes from the local radio API (it never
+transmits): `meshtasticd` on `127.0.0.1:4403` (e.g. the uConsole AIO v2 radio) or a
+USB Meshtastic device. Set `[foxhunt] mesh` in `config.ini` (`auto`, `off`,
+`tcp:HOST:PORT`, or a serial path; generic CP210x/CH34x boards need the explicit
+path). A relayed packet's signal is that of the last hop, so only **directly heard**
+packets count while hunting. The radio is only connected while the Foxhunt window is
+open; some radios allow one API client at a time, so close other Meshtastic apps if
+the mesh shows "reconnecting".
+
+**What it can't see.** Phones' *cellular* signals (LTE/5G are encrypted, scheduled
+bursts an RTL-SDR can't decode or attribute to a phone) and *GPS antennas*
+(GPS receivers only receive, so there is nothing to detect).
+
 ## LoRa / mesh nodes (Cardputer bridge)
 
 This dashboard reads Wi-Fi and Bluetooth from Kismet, which has no idea about
