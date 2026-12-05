@@ -44,10 +44,17 @@ to `state.json` so it survives a restart mid-drive).
 
 ## One-click desktop launcher
 
-`bin/start-wardrive.sh` starts the display, opens the dashboard in your browser,
-and launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keeps
+`bin/start-wardrive.sh` starts the display, opens the dashboard, and launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keeps
 capture going on **whatever adapters are plugged in and working**:
 
+- **Opens the dashboard as an app**, in its own window with no tabs or address
+  bar, via `bin/open-dashboard.sh`: the first Chromium-family browser it finds
+  (Chromium, Chrome, Brave, Edge, Vivaldi, or their Flatpaks) is run with
+  `--app=` and a separate profile, so it gets its own taskbar entry and closing
+  it doesn't touch your normal browser. With only Firefox installed it falls
+  back to a normal tab. `WARDRIVE_BROWSER=/path/to/browser` picks the browser;
+  `WARDRIVE_APP=0` forces a tab. The page also ships a web-app manifest, so
+  Chrome's **Install** button works from any tab.
 - **Picks adapters at every Kismet (re)start**: every WiFi card that supports
   monitor mode and every Bluetooth adapter (`hciN`) except the built-in `wlan0`
   (your internet). Adapters are tracked by stable id (WiFi MAC, Bluetooth USB

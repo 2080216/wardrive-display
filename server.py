@@ -1578,12 +1578,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
+    VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
+                    ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 
     def _send_vendor(self):
-        """Serve bundled libraries (the map code) so the map works offline."""
+        """Serve bundled libraries (the map code) so the map works offline, and
+        the app-window manifest + icon under /app/."""
         rel = self.path.split("?", 1)[0].lstrip("/")
-        root = os.path.join(HERE, "vendor")
+        root = os.path.join(HERE, rel.split("/", 1)[0])
         full = os.path.realpath(os.path.join(HERE, rel))
         ctype = self.VENDOR_TYPES.get(os.path.splitext(full)[1])
         if not full.startswith(root + os.sep) or not ctype or not os.path.isfile(full):
@@ -1825,7 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Tile-Source", src)
             self.end_headers()
             self.wfile.write(data)
-        elif self.path.startswith("/vendor/"):
+        elif self.path.startswith(("/vendor/", "/app/")):
             self._send_vendor()
         elif self.path == "/api/ap/adapters":
             if not self._is_local():  # choosing wlan radios: this laptop only

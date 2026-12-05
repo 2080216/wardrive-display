@@ -21,7 +21,9 @@ python3 server.py            # serves http://localhost:8008
 ```
 
 - `bin/start-wardrive.sh` is the one-click launcher: it starts the display,
-  opens the browser, and launches Kismet under `bin/kismet-supervise.py`.
+  opens it as an app window (`bin/open-dashboard.sh`: Chromium-family `--app=`,
+  else a normal tab), and launches Kismet under `bin/kismet-supervise.py`.
+  `app/` holds the web-app manifest + icon, served under `/app/`.
 - `bin/wardrive.desktop` is the KDE menu/taskbar icon that runs the launcher.
 - Kismet login is read from `config.ini` `[kismet]` or `KISMET_USER` / `KISMET_PASS`.
 
