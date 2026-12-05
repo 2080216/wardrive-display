@@ -637,6 +637,17 @@
   .bttable tr.pinned.lastpin td{border-bottom:2px solid color-mix(in srgb,var(--accent,var(--wifi)) 45%,var(--edge))}
   .pintag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--accent,var(--wifi));margin-right:6px;vertical-align:1px}
   .bttable tr.clpick{cursor:pointer}
+  /* Per-day totals (from the logs) */
+  .daytot{all:unset;position:relative;z-index:1;display:inline-block;cursor:pointer;color:var(--dim);font-size:12px;margin:4px 0 2px;
+          font-variant-numeric:tabular-nums;border-radius:6px;padding:1px 4px;margin-left:-4px}
+  .daytot b{color:var(--ink);font-weight:700}
+  .daytot:hover,.daytot:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+  dialog.daydlg{--accent:var(--wifi);width:min(620px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .daytable td.n,.daytable th.n{text-align:right;font-variant-numeric:tabular-nums}
+  .daytable td.n small{color:var(--dim);font-size:11px;font-weight:500}
+  .daytable tr.tot td{font-weight:800;border-top:2px solid var(--edge)}
+  .daytable tr.today td:first-child{color:var(--accent)}
+  .daybar{display:block;height:3px;border-radius:2px;margin-top:3px;opacity:.75}
   /* Footprint window */
   dialog.fpdlg{--accent:var(--miles);width:min(640px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
   .fpsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px 16px;border-bottom:1px solid var(--edge)}
@@ -694,6 +705,7 @@
       <div class="sigbg" id="wifiSig" aria-hidden="true"></div>
       <div class="label"><span class="ic"></span>WiFi Networks</div>
       <div><span class="num" id="wifi">0</span></div>
+      <button class="daytot" id="wifiDays" title="Unique WiFi networks per day and all-time, counted from your logs (latest run + Split/uploaded)">Today <b>…</b> · All-time <b>…</b> 📅</button>
       <div class="foot"><span id="wifiFoot">access points</span><span class="more">View list ›</span></div>
     </div>
     <div class="tile bt click" id="btTile" role="button" tabindex="0" aria-haspopup="dialog"
@@ -719,6 +731,7 @@
       </div>
       <div class="label"><span class="ic"></span>Bluetooth Found</div>
       <div><span class="num" id="bt">0</span></div>
+      <button class="daytot" id="btDays" title="Unique Bluetooth devices per day and all-time, counted from your logs (latest run + Split/uploaded)">Today <b>…</b> · All-time <b>…</b> 📅</button>
       <div class="foot"><span id="btFoot">BLE + classic</span><span class="more">View list ›</span></div>
     </div>
     <div class="tile miles short click" id="milesTile" role="button" tabindex="0" aria-haspopup="dialog"
@@ -789,6 +802,8 @@
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
         <button class="lchip" id="lyHeat" aria-pressed="false" style="--lc:#ff4d4d" title="Heatmap of where signals were strongest (blue = weak, red = strong)"><span class="sw heatsw"></span>Signal heat</button>
         <button class="lchip" id="lyFit">Fit route</button>
+        <button class="lchip" id="lyFpLatest" aria-pressed="true" hidden style="--lc:#ffce54" title="Footprint from the drive in progress (~/WARDRIVES)"></button>
+        <button class="lchip" id="lyFpUp" aria-pressed="true" hidden style="--lc:#9b7bff" title="Footprint from finished logs (Split/uploaded), dashed"></button>
         <button class="lchip" id="lyFoot" aria-pressed="true" hidden style="--lc:var(--miles)" title="Hide this device's footprint">👣 Footprint ✕</button>
         <button class="lchip" id="mapClear" title="Delete the saved offline map images">Clear saved map</button>
         <button class="xbtn" id="mapClose" aria-label="Close map">×</button>
@@ -881,6 +896,13 @@
       <button class="xbtn" id="healthClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="healthBody"></div>
     <div class="btfoot">Kismet 2026.10 crashes when a capture helper dies; the supervisor sets the adapter that failed aside and restarts Kismet on the rest. Nothing is captured while it's down. Gaps are dashed red on the route map.</div>
+  </dialog>
+  <dialog class="btdlg daydlg" id="dayDlg" aria-labelledby="dayTitle">
+    <div class="bthead"><div class="row1"><h2 id="dayTitle">TOTALS BY DAY</h2>
+      <span class="cnt" id="daySub"></span>
+      <button class="xbtn" id="dayClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="dayBody"></div>
+    <div class="btfoot">Unique devices counted from your own WigleCSV logs: the drive in progress (~/WARDRIVES) plus every finished log in ~/WARDRIVES/Split/uploaded. Each MAC counts once per day; <b>new</b> = seen that day for the first time ever. Split/merged copies of a log count once. Days are local time. The big tile number is still the live count for this drive.</div>
   </dialog>
   <dialog class="btdlg fpdlg" id="fpDlg" aria-labelledby="fpTitle">
     <div class="bthead"><div class="row1"><h2 id="fpTitle">FOOTPRINT</h2>
@@ -2926,10 +2948,62 @@ $("selMute").onclick = () => devSelAction("mute");
 $("selIgnore").onclick = () => devSelAction("add");
 $("selClear").onclick = () => devSelAction("remove");
 $("selNone").onclick = () => { DEV.sel.clear(); DEV.msg = ""; renderDev(); };
+// --- Totals per day / all-time, counted from the logs (/api/totals) -----------
+const TOT = {res:null};
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+async function loadTotals(){
+  try{
+    const r = await fetch("/api/totals", {cache:"no-store"});
+    TOT.res = await r.json();
+  }catch(e){ return; }
+  renderTotals();
+  if($("dayDlg").open) renderDays();
+  if(TOT.res && TOT.res.scanning) setTimeout(loadTotals, 3000);  // first scan takes ~10 s
+}
+function renderTotals(){
+  const r = TOT.res; if(!r) return;
+  const today = (r.days || []).find(d => d.day === localDay()) || {};
+  for(const [id, k] of [["wifiDays","wifi"], ["btDays","bluetooth"]]){
+    const el = $(id);
+    el.innerHTML = r.ok ? `Today <b>${fmt(today[k] || 0)}</b> · All-time <b>${fmt((r.all || {})[k] || 0)}</b> 📅`
+                        : `Counting your logs… 📅`;
+  }
+}
+function renderDays(){
+  const r = TOT.res, body = $("dayBody");
+  if(!r || !r.ok){ body.innerHTML = `<div class="btempty">${r && r.error ? "Couldn't read the logs: " + esc(r.error) : "Counting your logs… (about 10 seconds the first time)"}</div>`; return; }
+  const a = r.all || {}, days = r.days || [], today = localDay();
+  $("daySub").textContent = `${fmt(a.days || 0)} days · ${fmt(r.files || 0)} logs`;
+  if(!days.length){ body.innerHTML = `<div class="btempty">No WigleCSV logs found.</div>`; return; }
+  const maxW = Math.max(1, ...days.map(d => d.wifi)), maxB = Math.max(1, ...days.map(d => d.bluetooth));
+  const cell = (n, nw, max, col) => `<td class="n">${fmt(n)} <small>(${fmt(nw)} new)</small><span class="daybar" style="width:${Math.max(2, n / max * 100)}%;background:${col}"></span></td>`;
+  const dname = d => { const t = new Date(d + "T12:00:00"); return t.toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}); };
+  body.innerHTML = `<table class="bttable daytable"><thead><tr><th>Day</th><th class="n">WiFi networks</th><th class="n">Bluetooth</th><th class="n">BLE / classic</th></tr></thead><tbody>
+    ${days.map(d => `<tr class="${d.day === today ? "today" : ""}"><td>${esc(dname(d.day))}${d.day === today ? " · today" : ""}</td>
+      ${cell(d.wifi, d.new_wifi, maxW, "var(--wifi)")}${cell(d.bluetooth, d.new_bluetooth, maxB, "var(--bt)")}
+      <td class="n"><small>${fmt(d.ble)} / ${fmt(d.bt)}</small></td></tr>`).join("")}
+    <tr class="tot"><td>All-time (unique)</td><td class="n">${fmt(a.wifi || 0)}</td><td class="n">${fmt(a.bluetooth || 0)}</td><td class="n"><small>${fmt(a.ble || 0)} / ${fmt(a.bt || 0)}</small></td></tr>
+  </tbody></table>`;
+}
+function openDays(ev){
+  ev.stopPropagation(); ev.preventDefault();
+  $("dayDlg").showModal(); renderDays(); loadTotals();
+}
+$("wifiDays").addEventListener("click", openDays);
+$("btDays").addEventListener("click", openDays);
+$("wifiDays").addEventListener("keydown", ev => ev.stopPropagation());
+$("btDays").addEventListener("keydown", ev => ev.stopPropagation());
+$("dayClose").onclick = () => $("dayDlg").close();
+$("dayDlg").addEventListener("click", ev => {
+  const d = $("dayDlg"); if(ev.target !== d) return;
+  const r = d.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) d.close();
+});
+loadTotals();
+setInterval(loadTotals, 60000);
 // --- Footprint: everywhere you've seen one device, from your own logs ---------
 const fpDlg = $("fpDlg");
 const FP = {mac:"", name:"", scope:"latest", res:null, layer:null};
-const fpColor = i => `hsl(${(i * 67) % 360},85%,60%)`;
 function openFootprint(mac, name, scope){
   if(!mac) return;
   FP.mac = mac.toUpperCase(); FP.name = name || ""; FP.scope = scope || FP.scope || "latest";
@@ -2954,8 +3028,10 @@ function renderFootprint(){
   $("fpSub").textContent = `${r.files_searched} log${r.files_searched === 1 ? "" : "s"} searched · ${r.ms} ms`;
   if(!r.sightings){
     body.innerHTML = `<div class="btempty">Not in your ${r.scope === "latest" ? "latest run's" : "uploaded"} logs${r.folders && r.folders.length ? ` (${esc(r.folders.join(", "))})` : " — folder not found"}.
-      ${r.scope === "latest" ? `<br><br><button class="lchip" id="fpTryUp">Search uploaded logs</button>` : ""}</div>`;
+      ${r.scope === "latest" ? `<br><br><button class="lchip" id="fpTryUp">Search uploaded logs</button>` : ""}
+      <br><br><button class="lchip" id="fpMapAll">🗺 Map all (latest + uploaded)</button></div>`;
     const b = $("fpTryUp"); if(b) b.onclick = () => { FP.scope = "uploaded"; openFootprint(FP.mac, FP.name, "uploaded"); };
+    $("fpMapAll").onclick = () => showFootprintOnMap(null);
     return;
   }
   const types = Object.entries(r.types || {}).map(([k, v]) => `${k} ${fmt(v)}`).join(" · ");
@@ -2969,10 +3045,10 @@ function renderFootprint(){
     <div class="fpmeta">
       ${r.names.length ? `<span>Names: <b>${r.names.map(esc).join(", ")}</b></span>` : ""}
       <span class="dim">${esc(types)}${r.auth ? " · " + esc(r.auth) : ""}</span>
-      ${r.located ? `<button class="lchip" id="fpMapAll" style="margin-left:auto">🗺 Show all on map</button>` : `<span class="dim" style="margin-left:auto">no GPS positions</span>`}
+      <button class="lchip" id="fpMapAll" style="margin-left:auto" title="Every log from both Latest run and Uploaded on one map, each log strung together in time order">🗺 Map all (latest + uploaded)</button>
     </div>` +
     r.drives.map((d, i) => `<div class="fpdrive">
-      <span class="sw" style="background:${fpColor(i)}"></span>
+      <span class="sw" style="background:${FP_SCOPES[r.scope].color}"></span>
       <div class="m"><div><b>${esc(d.first.slice(0, 16))}</b>${d.last.slice(0, 16) !== d.first.slice(0, 16) ? ` → ${esc(d.last.slice(d.first.slice(0,10) === d.last.slice(0,10) ? 11 : 0, 16))}` : ""}
         · ${fmt(d.count)} sighting${d.count === 1 ? "" : "s"}${d.best != null ? ` · best ${d.best} dBm` : ""}</div>
         <div class="f">${esc(d.folder)}/${esc(d.file)}</div></div>
@@ -2981,28 +3057,80 @@ function renderFootprint(){
   const all = $("fpMapAll"); if(all) all.onclick = () => showFootprintOnMap(null);
   body.querySelectorAll("[data-fpd]").forEach(b => b.onclick = () => showFootprintOnMap(+b.dataset.fpd));
 }
+// Footprint on the route map. drive == null: both folders at once (Latest run +
+// Uploaded), each in its own colour; each log's sightings are strung together
+// in time order so the path shows. drive = n: just that one log of the open scope.
+const FP_SCOPES = {latest:{label:"Latest run", color:"#ffce54"}, uploaded:{label:"Uploaded", color:"#9b7bff"}};
+async function fpFetch(scope){
+  if(FP.res && FP.res.scope === scope && FP.res.mac === FP.mac) return FP.res;
+  try{ return await (await fetch(`/api/footprint?mac=${encodeURIComponent(FP.mac)}&scope=${scope}`, {cache:"no-store"})).json(); }
+  catch(e){ return null; }
+}
+function fpDrawScope(group, r, scope, drive){
+  const col = FP_SCOPES[scope].color, ll = [];
+  const byDrive = new Map();
+  for(const p of r.points || []){
+    if(drive != null && p[4] !== drive) continue;
+    if(!byDrive.has(p[4])) byDrive.set(p[4], []);
+    byDrive.get(p[4]).push(p);
+  }
+  for(const [di, pts] of byDrive){
+    const d = r.drives[di] || {};
+    pts.sort((a, b) => a[3] < b[3] ? -1 : a[3] > b[3] ? 1 : 0);
+    if(pts.length > 1)
+      L.polyline(pts.map(p => [p[0], p[1]]), {color:col, weight:2.5, opacity:.75, dashArray: scope === "uploaded" ? "6 5" : null})
+        .bindPopup(`<b>${esc(FP.name || r.mac)}</b> · ${FP_SCOPES[scope].label}<br>${esc(d.first || "")} → ${esc((d.last || "").slice(11))} UTC<br>${fmt(d.count || pts.length)} sightings<br><span style="opacity:.7">${esc(d.file || "")}</span>`)
+        .addTo(group);
+    for(const [lat, lon, rssi, when] of pts){
+      L.circleMarker([lat, lon], {radius: Math.max(3, Math.min(9, (rssi + 100) / 6)), weight:1, color:"#000", fillColor:col, fillOpacity:.9})
+        .bindPopup(`<b>${esc(FP.name || r.mac)}</b> · ${FP_SCOPES[scope].label}<br>${esc(when)} UTC · ${rssi} dBm<br><span style="opacity:.7">${esc(d.file || "")}</span>`)
+        .addTo(group);
+      ll.push([lat, lon]);
+    }
+  }
+  return ll;
+}
 async function showFootprintOnMap(drive){
-  const r = FP.res; if(!r || !r.located) return;
+  const scopes = drive == null ? ["uploaded", "latest"] : [FP.scope];  // latest drawn last = on top
+  const res = {};
+  for(const sc of scopes) res[sc] = sc === FP.scope && drive != null ? FP.res : await fpFetch(sc);
+  if(!scopes.some(sc => res[sc] && res[sc].located)) return;
   fpDlg.close();
   await openMap();
   if(!MAP.map) return;
   setFollow(false);
-  if(FP.layer) FP.layer.remove();
-  FP.layer = L.layerGroup().addTo(MAP.map);
-  const pts = r.points.filter(p => drive == null || p[4] === drive);
-  const ll = [];
-  for(const [lat, lon, rssi, when, di] of pts){
-    const c = fpColor(di), d = r.drives[di] || {};
-    L.circleMarker([lat, lon], {radius: Math.max(4, Math.min(10, (rssi + 100) / 6)), weight:1, color:"#000", fillColor:c, fillOpacity:.85})
-      .bindPopup(`<b>${esc(FP.name || r.mac)}</b><br>${esc(when)} UTC · ${rssi} dBm<br><span style="opacity:.7">${esc(d.file || "")}</span>`)
-      .addTo(FP.layer);
-    ll.push([lat, lon]);
+  clearFootprint();
+  FP.layers = {};
+  let ll = [];
+  for(const sc of scopes){
+    const r = res[sc]; if(!r || !r.located) continue;
+    FP.layers[sc] = L.layerGroup().addTo(MAP.map);
+    ll = ll.concat(fpDrawScope(FP.layers[sc], r, sc, drive));
   }
+  FP.layer = true;
   if(ll.length) MAP.map.fitBounds(L.latLngBounds(ll), {padding:[40,40], maxZoom:17});
   const b = $("lyFoot"); b.hidden = false;
-  b.textContent = `👣 ${FP.name || r.mac}${drive != null ? " (1 log)" : ""} ✕`;
+  b.textContent = `👣 ${FP.name || FP.mac}${drive != null ? " (1 log)" : ""} ✕`;
+  for(const sc of ["latest", "uploaded"]){
+    const chip = $(sc === "latest" ? "lyFpLatest" : "lyFpUp"), r = res[sc];
+    chip.hidden = !FP.layers[sc];
+    chip.setAttribute("aria-pressed", "true");
+    if(r) chip.innerHTML = `<span class="sw"></span>${FP_SCOPES[sc].label} ${fmt(r.sightings)}`;
+  }
 }
-function clearFootprint(){ if(FP.layer){ FP.layer.remove(); FP.layer = null; } $("lyFoot").hidden = true; }
+function clearFootprint(){
+  for(const g of Object.values(FP.layers || {})) g.remove();
+  FP.layers = {}; FP.layer = null;
+  $("lyFoot").hidden = true; $("lyFpLatest").hidden = true; $("lyFpUp").hidden = true;
+}
+for(const [id, sc] of [["lyFpLatest","latest"],["lyFpUp","uploaded"]]){
+  $(id).onclick = () => {
+    const g = (FP.layers || {})[sc]; if(!g || !MAP.map) return;
+    const on = $(id).getAttribute("aria-pressed") !== "true";
+    $(id).setAttribute("aria-pressed", on);
+    if(on) g.addTo(MAP.map); else g.remove();
+  };
+}
 $("lyFoot").onclick = clearFootprint;
 $("fpClose").onclick = () => fpDlg.close();
 $("fpScope").addEventListener("click", ev => {
