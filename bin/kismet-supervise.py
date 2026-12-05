@@ -89,12 +89,28 @@ SFILE = os.path.join(HERE, "supervise.json")   # session record the dashboard re
 WIGLE_SPLIT = os.path.join(HERE, "bin", "wigle-split.py")
 AUTO_MERGE = opt("capture", "auto_merge", "true").lower() in ("1", "true", "yes", "on")
 _log_lock = threading.Lock()
+_tty_gone = False
+
+
+def echo(text):
+    """Write to the terminal. Closing the launcher window leaves stdout pointing
+    at a dead pty, where every write fails with EIO; stop echoing then instead
+    of dying, so shutdown still records the end and merges the logs."""
+    global _tty_gone
+    if _tty_gone:
+        return
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except (OSError, ValueError):
+        _tty_gone = True
+        sys.stdout = open(os.devnull, "w")  # keep the exit-time flush quiet too
 
 
 def say(msg):
     line = f"[supervise {time.strftime('%H:%M:%S')}] {msg}"
     with _log_lock:
-        print(line, flush=True)
+        echo(line + "\n")
         with open(LOG_PATH, "a") as fh:
             fh.write(line + "\n")
 
@@ -345,7 +361,7 @@ def main():
         threading.Thread(target=watcher, args=(proc, run_ids, set()), daemon=True).start()
         with open(LOG_PATH, "a") as logf:
             for line in proc.stdout:
-                sys.stdout.write(line)
+                echo(line)
                 logf.write(line)
                 logf.flush()
                 run_log.append(line)
