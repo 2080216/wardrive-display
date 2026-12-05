@@ -46,6 +46,7 @@ import watchlist
 import threats
 import drones
 import allowlist
+import footprint
 import rankings
 import tiles
 import foxhunt
@@ -1561,6 +1562,26 @@ def _fox_gps():
                 "heading": heading}
 
 
+# Footprint: everywhere you've seen one device, searched from your own WigleCSV
+# logs (footprint.py), in two scopes: "latest" = the logs directly in Kismet's
+# log folder (the drive in progress), "uploaded" = Split/uploaded, where all
+# finished logs end up. Override with config [footprint] latest / uploaded.
+def _footprint_scopes():
+    log_dir = ""
+    try:
+        with open(os.path.join(HERE, "supervise.json")) as fh:
+            log_dir = (json.load(fh) or {}).get("log_dir") or ""
+    except (OSError, ValueError, AttributeError):
+        pass
+    split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
+    latest = split(_site_opt("footprint", "latest")) or [log_dir or "~/WARDRIVES"]
+    uploaded = split(_site_opt("footprint", "uploaded")) or ["~/WARDRIVES/Split/uploaded"]
+    return {"latest": (latest, False), "uploaded": (uploaded, True)}
+
+
+FOOT = footprint.Footprint(_footprint_scopes)
+
+
 # Foxhunt: signal list + direction/distance finding for one target (foxhunt.py).
 # Its thread only queries Kismet / the Meshtastic radio while the page is open.
 FOX = foxhunt.Foxhunt(
@@ -1794,19 +1815,29 @@ class Handler(BaseHTTPRequestHandler):
             body = self._local_json()  # changes what gets flagged: only from this laptop
             if body is None:
                 return
-            mac = str(body.get("mac") or "")
-            if str(body.get("action") or "add") == "remove":
-                ok = allowlist.remove(mac)
-            else:
-                ok = allowlist.add(mac, str(body.get("name") or ""), str(body.get("kind") or ""))
+            action = str(body.get("action") or "add")
+            # One MAC, or several at once ("macs") from the device lists' multi-select.
+            macs = body.get("macs") if isinstance(body.get("macs"), list) else [body.get("mac")]
+            macs = [str(m or "").strip() for m in macs[:500] if str(m or "").strip()]
+            names = body.get("names") if isinstance(body.get("names"), dict) else {}
+            ok = False
+            for mac in macs:
+                name = str(names.get(mac) or body.get("name") or "")
+                if action == "remove":
+                    ok = allowlist.remove(mac) or ok
+                elif action == "mute":
+                    ok = allowlist.add(mac, name, str(body.get("kind") or ""), mode="mute") or ok
+                else:
+                    ok = allowlist.add(mac, name, str(body.get("kind") or "")) or ok
+            if action not in ("remove", "mute"):
                 # Drop it from the live detections now, so it stops showing at once
                 # (the scan loops would otherwise keep it until its KEEP timeout).
-                norm = mac.strip().upper()
+                norms = {m.upper() for m in macs}
                 with _watch_lock:
-                    for k in [k for k in _watch["devices"] if k.upper() == norm]:
+                    for k in [k for k in _watch["devices"] if k.upper() in norms]:
                         del _watch["devices"][k]
                 with _drones_lock:
-                    for k in [k for k in _drones["devices"] if k.upper() == norm]:
+                    for k in [k for k in _drones["devices"] if k.upper() in norms]:
                         del _drones["devices"][k]
             self._send(200, json.dumps({"ok": ok, "count": allowlist.count(), "devices": allowlist.items()}))
         elif self.path == "/api/tiles/clear":
@@ -1959,6 +1990,15 @@ class Handler(BaseHTTPRequestHandler):
             FOX.touch()
             body = FOX.signals()
             body["local"] = self._is_local()
+            self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/footprint"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            self._send(200, json.dumps(FOOT.lookup((q.get("mac") or [""])[0], (q.get("scope") or ["uploaded"])[0])))
+        elif self.path.startswith("/api/foxhunt/info"):
+            FOX.touch()
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            body = FOX.info((q.get("key") or [""])[0])
+            body["whitelist"] = allowlist.mode((body.get("info") or {}).get("mac") or "")
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/foxhunt/hunt"):
             FOX.touch()
