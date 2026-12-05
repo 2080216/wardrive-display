@@ -71,6 +71,22 @@ capture going on **whatever adapters are plugged in and working**:
   out too. Quarantine state is in `quarantine.json`.
 - The dashboard's WiFi / Bluetooth counts are kept by the display (deduped by
   MAC), so they carry across a Kismet restart instead of dropping to zero.
+- **Shows restarts and data gaps.** When Kismet has crashed, the status bar
+  shows **⟳ N Kismet restarts · time without data**; click it for each crash
+  (signal, which adapter was set aside, when it came back) and each gap. While
+  Kismet is down the status reads *Kismet crashed — restarting*. On the route
+  map each gap is a dashed red line from the last fix before it to the first
+  after; the miles driven across it still count (straight line, so a slight
+  under-count on a winding road). The supervisor records its runs in
+  `supervise.json`, which the dashboard reads.
+- **Combines split logs.** Every restart opens new log files, so a drive with
+  crashes ends as several WigleCSVs. When Kismet stops (Stop button, Ctrl-C,
+  closing the window) the supervisor runs `bin/wigle-split.py` over just that
+  drive's logs and writes one upload-ready set (25 MB parts) to
+  `~/WARDRIVES/merged/drive-<start time>/`. The original logs are left in
+  place. Turn it off with `auto_merge = false` under `[capture]`. If the
+  supervisor was killed before it could merge (power loss), run
+  `python3 bin/kismet-supervise.py --merge-last`.
 
 Kismet's console, plus `[supervise]` lines for every start, crash, quarantine
 and hot-add, is appended to `~/WARDRIVES/kismet-console.log`. To leave adapters
