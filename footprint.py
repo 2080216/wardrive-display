@@ -103,9 +103,13 @@ class Footprint:
                 i = next((k for k in range(3, len(f)) if TS_RE.fullmatch(f[k])), None)
                 if i is None or len(f) < i + 6:
                     continue
+                # Older Kismet (e.g. 2025.09) writes WigleWifi-1.4 rows with no
+                # Frequency column: FirstSeen,Channel,RSSI,Lat,Lon,Alt,Accuracy,Type
+                # -- exactly 8 fields from FirstSeen. Newer rows have 9 or 11.
+                o = 2 if len(f) - i == 8 else 3
                 try:
-                    rssi = int(float(f[i + 3]))
-                    lat, lon = float(f[i + 4]), float(f[i + 5])
+                    rssi = int(float(f[i + o]))
+                    lat, lon = float(f[i + o + 1]), float(f[i + o + 2])
                 except ValueError:
                     continue
                 when, auth, typ = f[i], f[i - 1].strip(), f[-1].strip()
