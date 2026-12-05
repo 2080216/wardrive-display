@@ -61,6 +61,28 @@
   #hint{font-size:12px;color:var(--dim);min-height:16px}
   .empty{color:var(--dim);padding:24px;text-align:center}
   .btns{display:flex;gap:6px}
+  /* hunted device pinned to the top of the list */
+  .row.pin{position:sticky;top:0;z-index:2;background:#24242d;box-shadow:inset 3px 0 0 var(--good),0 2px 8px #000a}
+  .row.pin:hover{background:#2a2a34}
+  .pintag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--good);margin-right:6px;vertical-align:1px}
+  .row.gone{opacity:.75}
+  /* device lookup panel */
+  #info{border:1px solid var(--edge);border-radius:10px;background:var(--panel2)}
+  #info>summary{cursor:pointer;padding:7px 10px;font-weight:700;font-size:13px;list-style:none;display:flex;gap:8px;align-items:center}
+  #info>summary::-webkit-details-marker{display:none}
+  #info>summary::before{content:"▸";color:var(--dim)} #info[open]>summary::before{content:"▾"}
+  #info .src{font-weight:400;color:var(--dim);font-size:11.5px;margin-left:auto}
+  #infoBody{padding:2px 10px 10px}
+  .ig{margin-top:8px}
+  .ig h4{font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--dim);margin-bottom:3px;font-weight:700}
+  .kv{display:grid;grid-template-columns:minmax(90px,max-content) minmax(0,1fr);gap:2px 12px;font-size:12.5px}
+  .kv .k{color:var(--dim)}
+  .kv .v{overflow-wrap:anywhere}
+  .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px}
+  .tags{display:flex;flex-wrap:wrap;gap:4px}
+  .tag{background:#25252c;border-radius:6px;padding:1px 7px;font-size:12px}
+  .note{font-size:11.5px;color:var(--dim);margin-top:2px}
+  #info a{color:var(--wifi)}
   @media (max-width:760px){ main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,1.2fr)} #list{border-right:0;border-bottom:1px solid var(--edge)} }
 </style>
 </head>
@@ -98,6 +120,10 @@
       <button class="chip" id="stopBtn" hidden>Stop hunt</button>
       <button class="chip" id="beepBtn" aria-pressed="false" title="Geiger-style clicks: faster when the signal is stronger">🔈 Clicks off</button>
     </div>
+    <details id="info" open hidden>
+      <summary>Device lookup <span class="src" id="infoSrc"></span></summary>
+      <div id="infoBody"></div>
+    </details>
   </section>
 </main>
 <script>
@@ -105,6 +131,7 @@
 const $ = s => document.querySelector(s);
 const ICON = {wifi:"📶", bt:"ᛒ", mesh:"📡", drone:"🛸"};
 let filter = "all", items = [], target = null, local = true, hunt = null;
+let lookKey = null, lookInfo = null;  // a device opened for lookup that isn't being hunted (not heard yet)
 
 document.querySelectorAll("[data-f]").forEach(b => b.onclick = () => {
   filter = b.dataset.f;
@@ -120,27 +147,42 @@ function pct(r){ return Math.max(0, Math.min(100, (r + 100) * 1.6)); }
 function render(){
   const q = $("#q").value.trim().toLowerCase();
   const rows = items.filter(d => {
+    if (d.key === target) return false;  // pinned separately, above everything
     if (filter === "known" && !d.watch) return false;
     if (["wifi","bt","mesh","drone"].includes(filter) && d.kind !== filter) return false;
     if (q && !`${d.name} ${d.mac} ${d.manuf} ${d.watch_label||""} ${d.prod||""}`.toLowerCase().includes(q)) return false;
     return true;
   });
-  $("#count").textContent = `${rows.length} heard`;
-  if (!rows.length){ $("#list").innerHTML = `<div class="empty">Nothing matching heard in the last minute.</div>`; return; }
-  $("#list").innerHTML = rows.slice(0, 400).map(d => `
-    <div class="row k-${d.kind}${d.key === target ? " sel" : ""}" data-k="${esc(d.key)}" title="${esc(d.watch_note || "")}">
+  // The hunted device stays at the top while it's selected, whatever the
+  // filter/search, and even when it hasn't been heard for a while.
+  let pinned = null;
+  if (target){
+    pinned = items.find(d => d.key === target);
+    if (!pinned && hunt && hunt.target && hunt.target.key === target) pinned = Object.assign({}, hunt.target, {gone: true, rssi: null});
+  } else if (lookKey){
+    const li = lookInfo || {};
+    pinned = {key: lookKey, kind: li.kind || "wifi", mac: lookKey.slice(2), name: li.name || "", prod: li.prod || "",
+              prod_icon: li.prod_icon || "", manuf: li.manuf || "", type: li.type || "", rssi: null, gone: true, lookup: true};
+  }
+  $("#count").textContent = `${rows.length + (pinned && !pinned.gone ? 1 : 0)} heard`;
+  const row = (d, pin) => `
+    <div class="row k-${d.kind}${pin ? " sel pin" : ""}${d.gone ? " gone" : ""}" data-k="${esc(d.key)}" title="${pin ? "Hunting this device — click to keep, or Stop hunt" : esc(d.watch_note || "")}">
       <div class="ic" title="${esc(d.kind)}">${d.prod_icon || ICON[d.kind] || "•"}</div>
-      <div><div class="nm">${esc(d.name || d.prod || d.mac)}${d.watch ? `<span class="badge ${esc(d.watch_sev)}">${esc(d.watch_label)}</span>` : ""}</div>
+      <div><div class="nm">${pin ? `<span class="pintag">📌 ${d.lookup ? "LOOKUP" : "HUNTING"}</span>` : ""}${esc(d.name || d.prod || d.mac)}${d.watch ? `<span class="badge ${esc(d.watch_sev)}">${esc(d.watch_label)}</span>` : ""}</div>
         ${d.prod && d.prod !== d.name ? `<div class="prod" title="Identified from: ${esc(d.prod_how)}">${esc(d.prod)}</div>` : ""}
-        <div class="sub">${esc([d.mac, d.manuf, d.type, d.age > 5 ? d.age + "s ago" : ""].filter(Boolean).join(" · "))}</div></div>
+        <div class="sub">${esc([d.mac, d.manuf, d.type, d.gone ? "not heard in the last minute" : d.age > 5 ? d.age + "s ago" : ""].filter(Boolean).join(" · "))}</div></div>
       <div class="sig"><b>${d.rssi ?? "–"}</b> dBm · ~${ft(d.dist_ft)}<div class="bar"><i style="width:${pct(d.rssi ?? -100)}%"></i></div></div>
-    </div>`).join("");
-  $("#list").querySelectorAll(".row").forEach(r => r.onclick = () => pick(r.dataset.k));
+    </div>`;
+  const html = (pinned ? row(pinned, true) : "") + rows.slice(0, 400).map(d => row(d, false)).join("");
+  $("#list").innerHTML = html || `<div class="empty">Nothing matching heard in the last minute.</div>`;
+  $("#list").querySelectorAll(".row").forEach(r => r.onclick = () => { if (r.dataset.k !== lookKey) pick(r.dataset.k); });
 }
 
 async function pick(key){
   if (!local){ $("#hint").textContent = "Only the uConsole itself can choose what to hunt (this is a read-only view)."; return; }
-  target = key;
+  target = key; lookKey = null; lookInfo = null;
+  if (key) $("#list").scrollTop = 0;  // the pick jumps to the top; show it there
+  loadInfo(true);
   await fetch("/api/foxhunt/target", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key})});
   render(); pollHunt();
 }
@@ -159,6 +201,126 @@ async function pollSignals(){
   }catch(e){ $("#count").textContent = "server offline"; }
 }
 
+// ---- device lookup: everything known about the hunted device ---------------
+let infoKey = null, infoAt = 0;
+const KIND_NAME = {wifi:"WiFi", bt:"Bluetooth", mesh:"Meshtastic", drone:"Drone"};
+function ago(t){ if(!t) return "–"; const s = Math.max(0, Math.floor(Date.now()/1000) - t);
+  return s < 60 ? s + "s ago" : s < 3600 ? Math.floor(s/60) + " min ago" : s < 86400 ? Math.floor(s/3600) + " h ago" : Math.floor(s/86400) + " d ago"; }
+function bytes(n){ return n >= 1e9 ? (n/1e9).toFixed(1)+" GB" : n >= 1e6 ? (n/1e6).toFixed(1)+" MB" : n >= 1e3 ? (n/1e3).toFixed(1)+" KB" : (n||0)+" B"; }
+function kv(rows){ rows = rows.filter(r => r && r[1] !== "" && r[1] != null);
+  return rows.length ? `<div class="kv">${rows.map(([k, v]) => `<div class="k">${esc(k)}</div><div class="v">${v}</div>`).join("")}</div>` : ""; }
+function group(title, body){ return body ? `<div class="ig"><h4>${esc(title)}</h4>${body}</div>` : ""; }
+const tags = list => `<div class="tags">${list.map(x => `<span class="tag">${esc(x)}</span>`).join("")}</div>`;
+
+async function loadInfo(force){
+  const key = target || lookKey;
+  if (!key){ $("#info").hidden = true; infoKey = null; return; }
+  if (!force && key === infoKey && Date.now() - infoAt < 10000) return;  // refresh every 10 s
+  if (key !== infoKey){ $("#infoBody").innerHTML = `<div class="note">Looking up…</div>`; $("#infoSrc").textContent = ""; }
+  $("#info").hidden = false; infoKey = key; infoAt = Date.now();
+  let j;
+  try{ j = await (await fetch("/api/foxhunt/info?key=" + encodeURIComponent(key))).json(); }
+  catch(e){ $("#infoSrc").textContent = "server offline"; return; }
+  if (key !== (target || lookKey)) return;  // picked something else meanwhile
+  if (key === lookKey && j.info){ lookInfo = j.info; render(); }
+  renderInfo(j);
+}
+
+function renderInfo(j){
+  const i = j.info;
+  $("#infoSrc").textContent = j.ok ? (j.source === "kismet" ? `from Kismet${i.records > 1 ? ` (${i.records} records)` : ""} · updated ${new Date().toLocaleTimeString()}` : "from the live list")
+                                   : (j.error || "no data");
+  if (!i){
+    // Kismet doesn't know it (e.g. after a Kismet restart): your logs still might.
+    const mac = (infoKey || "").startsWith("k:") ? infoKey.slice(2) : "";
+    $("#infoBody").innerHTML = `<div class="note">${esc(j.error || "Nothing known about this device yet.")}</div>` +
+      (mac ? `<div class="ig"><h4>Your sightings (footprint)</h4><div id="fpInfo" class="note">Searching your logs…</div></div>` : "");
+    if (mac) loadFoot(mac, "");
+    return;
+  }
+  const mf = i.mac_facts || {};
+  const wl = j.whitelist === "ignore" ? "🛡 Whitelisted (ignored by detections)" : j.whitelist === "mute" ? "🔇 Muted (flagged, no alerts)" : "";
+  let h = "";
+  h += group("Identity", kv([
+    ["What it is", i.prod ? `${esc(i.prod_icon || "")} <b>${esc(i.prod)}</b>${i.prod_how ? `<div class="note">identified from: ${esc(i.prod_how)}</div>` : ""}` : ""],
+    ["Maker", esc(i.manuf || i.prod_vendor || "") || (mf.randomized ? `<span class="note">unknown (randomized MAC)</span>` : `<span class="note">not in the OUI database</span>`)],
+    ["Name", esc(i.name || "")],
+    ["Type", esc([KIND_NAME[i.kind] || i.kind, i.type].filter(Boolean).join(" · ") + ((i.other_types || []).length ? ` (also seen as ${i.other_types.join(", ")})` : ""))],
+    ["MAC", `<span class="mono">${esc(i.mac || "")}</span>${mf.note ? `<div class="note">${esc(mf.note)}</div>` : ""}`],
+    ["Flagged", i.watch ? `<span class="badge ${esc(i.watch_sev)}" style="margin:0">${esc(i.watch_label)}</span> ${esc(i.watch_note || "")}` : ""],
+    ["Your list", esc(wl)],
+  ]));
+  if (j.source === "kismet"){
+    const sig = i.sig != null ? `${i.sig} dBm` + (i.sig_min != null && i.sig_max != null ? ` <span class="note" style="display:inline">(weakest ${i.sig_min}, strongest ${i.sig_max})</span>` : "") : "";
+    const loc = i.avg_loc ? `<span class="mono">${i.avg_loc.lat.toFixed(5)}, ${i.avg_loc.lon.toFixed(5)}</span> <span class="note" style="display:inline">(average of where it was heard)</span>` : "";
+    h += group("Radio", kv([
+      ["Signal", sig],
+      ["Channel", esc([i.channel, i.freq ? (i.freq / 1e6).toFixed(3) + " GHz" : ""].filter(Boolean).join(" · "))],
+      ["Packets", i.packets ? `${i.packets.toLocaleString()}${i.bytes ? " · " + bytes(i.bytes) + " of data" : ""}` : ""],
+      ["First seen", i.first ? `${ago(i.first)} <span class="note" style="display:inline">${new Date(i.first * 1000).toLocaleString()}</span>` : ""],
+      ["Last seen", i.last ? ago(i.last) : ""],
+      ["Heard by", i.radios ? `${i.radios} of your radio${i.radios > 1 ? "s" : ""}` : ""],
+      ["Location", loc],
+    ]));
+  }
+  if (i.kind === "wifi" && j.source === "kismet"){
+    const wps = i.wps ? Object.entries(i.wps).map(([k, v]) => `${k.replace("_", " ")}: ${v}`).join(" · ") : "";
+    h += group("WiFi", kv([
+      ["Networks it broadcasts", (i.ssids || []).length ? tags(i.ssids) : ""],
+      ["Encryption", esc(i.crypt || "")],
+      ["Clients", i.clients ? String(i.clients) : ""],
+      ["Connected to", (i.connected_to || []).map(a => `${a.name ? `<b>${esc(a.name)}</b> ` : ""}<span class="mono">${esc(a.mac)}</span>`).join("<br>")],
+      ["Looking for", (i.probed || []).length ? tags(i.probed) + `<div class="note">networks it has asked for by name — often its home, work or past Wi-Fi</div>` : ""],
+      ["WPS identity", esc(wps)],
+      ["Beacon info", esc(i.beacon_info || "")],
+    ]));
+  }
+  if (i.kind === "bt" && j.source === "kismet"){
+    h += group("Bluetooth", kv([
+      ["Company ID", i.company ? `${esc(i.company.name)} <span class="mono note" style="display:inline">${esc(i.company.id)}</span>` : ""],
+      ["Services", (i.services || []).map(s => `${s.name ? esc(s.name) : `<span class="note" style="display:inline">unknown</span>`} <span class="mono note" style="display:inline">${esc(s.uuid)}</span>`).join("<br>")],
+      ["Device class", esc(i.bt_class || "")],
+      ["TX power", i.txpower ? esc(i.txpower) + " dBm" : ""],
+      ["Maker data", i.mdata ? `<span class="mono">${esc(i.mdata)}</span>` : ""],
+    ]));
+  }
+  if (j.source === "list"){
+    h += group("Details", kv([
+      ["Signal", i.rssi != null ? `${i.rssi} dBm` : ""],
+      ["SNR", i.snr != null ? `${i.snr} dB` : ""],
+      ["Route", esc(i.type || "")],
+      ["Position", i.pos ? `<span class="mono">${i.pos.lat.toFixed(5)}, ${i.pos.lon.toFixed(5)}</span>` : i.drone_loc ? `<span class="mono">${i.drone_loc.map(x => (+x).toFixed(5)).join(", ")}</span>` : ""],
+      ["Operator", i.op_loc ? `<span class="mono">${i.op_loc.map(x => (+x).toFixed(5)).join(", ")}</span>` : ""],
+    ]));
+  }
+  if (i.mac && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/i.test(i.mac) && i.kind !== "mesh")
+    h += `<div class="ig"><h4>Your sightings (footprint)</h4><div id="fpInfo" class="note">Searching your logs…</div></div>`;
+  $("#infoBody").innerHTML = h || `<div class="note">Nothing more is known about this device.</div>`;
+  if ($("#fpInfo")) loadFoot(i.mac, i.name || i.prod || "");
+}
+
+// Footprint: where you've seen it before, from your own logs (latest run + uploaded).
+async function loadFoot(mac, name){
+  const get = scope => fetch(`/api/footprint?mac=${encodeURIComponent(mac)}&scope=${scope}`).then(r => r.json()).catch(() => null);
+  const [lat, up] = await Promise.all([get("latest"), get("uploaded")]);
+  const el = $("#fpInfo"); if (!el) return;
+  const line = (label, r, scope) => {
+    if (!r || !r.ok) return `<div class="k">${label}</div><div class="v">–</div>`;
+    if (!r.sightings) return `<div class="k">${label}</div><div class="v">not seen</div>`;
+    const d1 = r.first.slice(0, 10), d2 = r.last.slice(0, 10);
+    return `<div class="k">${label}</div><div class="v">${r.sightings.toLocaleString()} sighting${r.sightings === 1 ? "" : "s"} in ${r.drives.length} log${r.drives.length === 1 ? "" : "s"} · ${d1 === d2 ? d1 : d1 + " → " + d2}
+      ${window.opener && !window.opener.closed && window.opener.openFootprint ? ` <a href="#" data-fp="${scope}">details &amp; map</a>` : ""}</div>`;
+  };
+  el.className = "";
+  el.innerHTML = `<div class="kv">${line("Latest run", lat, "latest")}${line("Uploaded logs", up, "uploaded")}</div>
+    ${!(window.opener && !window.opener.closed) ? `<div class="note">Open Foxhunt from the dashboard to see these on the route map.</div>` : ""}`;
+  el.querySelectorAll("[data-fp]").forEach(a => a.onclick = ev => {
+    ev.preventDefault();
+    window.opener.openFootprint(mac, name, a.dataset.fp);
+    window.opener.focus();
+  });
+}
+
 const CARD = ["N","NE","E","SE","S","SW","W","NW"];
 async function pollHunt(){
   try{ hunt = await (await fetch("/api/foxhunt/hunt")).json(); }catch(e){ return; }
@@ -166,6 +328,8 @@ async function pollHunt(){
   $("#stopBtn").hidden = !t;
   $("#gpsStat").textContent = hunt.me && hunt.me.fix ? "GPS fix" : "No GPS fix";
   $("#gpsStat").className = "stat " + (hunt.me && hunt.me.fix ? "ok" : "warn");
+  loadInfo(false);
+  if (!t && lookKey) return;
   if (!t){
     $("#tname").textContent = "Pick a signal to hunt";
     $("#tsub").textContent = "Strongest signals are at the top of the list. Click one to track it.";
@@ -286,7 +450,31 @@ function clicks(){
   }
 }
 
-pollSignals(); pollHunt();
+// Opened from the dashboard's device lists with ?track=<MAC>: hunt that device.
+// The signal list only fills once this page is open, so retry for ~20 s.
+async function trackFromUrl(){
+  const mac = (new URLSearchParams(location.search).get("track") || "").toUpperCase();
+  if (!mac) return;
+  history.replaceState(null, "", location.pathname);  // a reload shouldn't re-pick it
+  await pollSignals();
+  let hit = items.find(d => (d.mac || "").toUpperCase() === mac);
+  if (hit){ if (hit.key !== target) pick(hit.key); return; }
+  // Not heard in the last minute: show what's known right away and pin it,
+  // then start the hunt by itself as soon as it's heard (while still looked up).
+  if (local && target) await fetch("/api/foxhunt/target", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({key:""})});
+  target = null; lookKey = "k:" + mac; lookInfo = null;
+  render(); loadInfo(true);
+  $("#tname").textContent = mac;
+  $("#tsub").textContent = "Not heard in the last minute — the lookup below is what Kismet knows. The hunt starts as soon as it's heard.";
+  for (let i = 0; i < 150 && lookKey === "k:" + mac; i++){  // ~5 min
+    await new Promise(r => setTimeout(r, 2000));
+    if (lookKey !== "k:" + mac) return;  // user picked something else
+    hit = items.find(d => (d.mac || "").toUpperCase() === mac);
+    if (hit){ pick(hit.key); return; }
+  }
+}
+
+pollSignals(); pollHunt(); trackFromUrl();
 setInterval(pollSignals, 2000);
 setInterval(pollHunt, 1000);
 </script>

@@ -621,6 +621,42 @@
   .wlrow .wl-s{color:var(--dim);font-size:11.5px;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
   .wlrow .wl-x{cursor:pointer;color:var(--dim);border:1px solid var(--edge);background:none;border-radius:7px;padding:4px 10px;font-size:11.5px}
   .wlrow .wl-x:hover{border-color:var(--bad);color:var(--bad)}
+  .wlrow .wl-acts{display:flex;gap:6px;flex-shrink:0}
+  .wlrow .wl-x.alt:hover{border-color:var(--ink);color:var(--ink)}
+  .wlrow .wl-live{color:var(--miles);font-size:11px;margin-left:6px;font-family:inherit}
+  .wltabs{display:flex;gap:6px;padding:10px 16px 0}
+  .wlmode{display:inline-block;padding:1px 7px;border-radius:6px;font-size:10.5px;font-weight:800;margin-left:6px;vertical-align:1px;
+          background:color-mix(in srgb,var(--miles) 20%,transparent);color:var(--miles)}
+  .wlmode.mute{background:color-mix(in srgb,var(--gps) 20%,transparent);color:var(--gps)}
+  /* Multi-select in the WiFi / Bluetooth / all-devices lists */
+  .bttable .selc{width:30px;padding-right:0;text-align:center;cursor:pointer}
+  .bttable .selc input{width:16px;height:16px;cursor:pointer;accent-color:var(--accent,var(--wifi));margin:0}
+  .bttable tr.sel td{background:color-mix(in srgb,var(--accent,var(--wifi)) 11%,transparent)}
+  .bttable tr.selrow{cursor:pointer}
+  .bttable tr.pinned td{background:color-mix(in srgb,var(--accent,var(--wifi)) 14%,var(--panel))}
+  .bttable tr.pinned.lastpin td{border-bottom:2px solid color-mix(in srgb,var(--accent,var(--wifi)) 45%,var(--edge))}
+  .pintag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--accent,var(--wifi));margin-right:6px;vertical-align:1px}
+  .bttable tr.clpick{cursor:pointer}
+  /* Footprint window */
+  dialog.fpdlg{--accent:var(--miles);width:min(640px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .fpsum{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;padding:12px 16px;border-bottom:1px solid var(--edge)}
+  .fpsum .k{color:var(--dim);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase}
+  .fpsum .v{font-weight:800;font-size:17px;font-variant-numeric:tabular-nums}
+  .fpsum .v small{font-weight:500;font-size:11.5px;color:var(--dim)}
+  .fpmeta{padding:8px 16px;border-bottom:1px solid var(--edge);font-size:12.5px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .fpdrive{display:flex;gap:10px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--edge);font-size:12.5px}
+  .fpdrive .sw{width:10px;height:10px;border-radius:50%;flex-shrink:0}
+  .fpdrive .m{flex:1;min-width:0}
+  .fpdrive .f{color:var(--dim);font-size:11px;font-family:ui-monospace,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+  .bttable tr.clpick:hover td{background:color-mix(in srgb,var(--accent,var(--wifi)) 7%,transparent)}
+  .huntbtn{cursor:pointer;border:1px solid var(--edge);background:none;color:var(--ink);border-radius:7px;padding:3px 8px;font-size:12px;white-space:nowrap}
+  .huntbtn:hover{border-color:var(--accent,var(--wifi))}
+  .selbar{display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 16px;border-bottom:1px solid var(--edge);
+          background:color-mix(in srgb,var(--accent,var(--wifi)) 8%,var(--panel));font-size:12.5px}
+  .selbar.show{display:flex}
+  .selbar .sn{font-weight:700;margin-right:4px}
+  .selbar .msg{color:var(--dim);font-size:11.5px;margin-left:auto}
+  .selbar .msg.err{color:var(--bad)}
 </style>
 </head>
 <body>
@@ -640,6 +676,7 @@
       <button id="dronePill" class="ctl" title="Drones / Remote ID broadcasts nearby — click to view">🛸 <span id="droneCount">0</span></button>
       <button id="threatPill" class="ctl" title="Wireless attacks detected — click to view">🛡️ <span id="threatCount">0</span></button>
       <button id="loraPill" class="ctl" title="LoRa / mesh nodes from the Cardputer bridge">📡 <span id="loraCount">0</span> LoRa</button>
+      <button id="wlBtn" class="ctl" title="Whitelisted (ignored) and muted devices">🛡 Whitelist</button>
       <button id="foxBtn" class="ctl" title="Foxhunt: list signals strongest-first and track one down with GPS (opens a window)">🦊 Foxhunt</button>
     </div>
     <div class="status"><span class="lanurl" id="lanUrl" hidden></span><span id="dot" class="dot"></span><span id="statustxt">connecting…</span></div>
@@ -752,6 +789,7 @@
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
         <button class="lchip" id="lyHeat" aria-pressed="false" style="--lc:#ff4d4d" title="Heatmap of where signals were strongest (blue = weak, red = strong)"><span class="sw heatsw"></span>Signal heat</button>
         <button class="lchip" id="lyFit">Fit route</button>
+        <button class="lchip" id="lyFoot" aria-pressed="true" hidden style="--lc:var(--miles)" title="Hide this device's footprint">👣 Footprint ✕</button>
         <button class="lchip" id="mapClear" title="Delete the saved offline map images">Clear saved map</button>
         <button class="xbtn" id="mapClose" aria-label="Close map">×</button>
       </span>
@@ -783,8 +821,18 @@
       </div>
       <div class="fchips" id="devFilters" role="group" aria-label="Filter"></div>
     </div>
+    <div class="selbar" id="devSelBar" role="toolbar" aria-label="Selected devices">
+      <span class="sn" id="devSelN"></span>
+      <button class="lchip" id="selTrack" title="Hunt this device down in the Foxhunt window (one device at a time)">🦊 Track</button>
+      <button class="lchip" id="selFoot" title="Everywhere you've seen it: every drive, time and place, from your logs">👣 Footprint</button>
+      <button class="lchip" id="selMute" title="Keep flagging these, but no pop-up or sound">🔇 Mute</button>
+      <button class="lchip" id="selIgnore" title="Whitelist: skip these in all detections — no flag, no notification">🛡 Whitelist</button>
+      <button class="lchip" id="selClear" title="Take these off the whitelist / unmute them">↺ Un-whitelist</button>
+      <button class="lchip" id="selNone">Clear selection</button>
+      <span class="msg" id="devSelMsg"></span>
+    </div>
     <div class="btbody" id="devBody"></div>
-    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s. Click a WiFi network for monitoring and tools. <button class="mgrlink" id="devManage">Manage ignored</button></div>
+    <div class="btfoot">Updates every 5 seconds while open. Green edge = heard in the last 30 s. Tick devices to track, mute or whitelist them; 👣 shows where you've seen a device before. Click a WiFi network for monitoring and tools. <button class="mgrlink" id="devManage">Whitelist</button></div>
   </dialog>
   <dialog class="netdlg" id="netDlg" aria-labelledby="netTitle">
     <div class="nethead">
@@ -834,17 +882,34 @@
     <div class="btbody" id="healthBody"></div>
     <div class="btfoot">Kismet 2026.10 crashes when a capture helper dies; the supervisor sets the adapter that failed aside and restarts Kismet on the rest. Nothing is captured while it's down. Gaps are dashed red on the route map.</div>
   </dialog>
+  <dialog class="btdlg fpdlg" id="fpDlg" aria-labelledby="fpTitle">
+    <div class="bthead"><div class="row1"><h2 id="fpTitle">FOOTPRINT</h2>
+      <span class="cnt" id="fpSub"></span>
+      <button class="xbtn" id="fpClose" aria-label="Close">×</button></div>
+      <div class="fchips" id="fpScope" role="group" aria-label="Which logs">
+        <button class="fchip" data-s="latest" aria-pressed="true" title="This drive: the logs Kismet is writing now (~/WARDRIVES)">Latest run</button>
+        <button class="fchip" data-s="uploaded" aria-pressed="false" title="Finished logs in ~/WARDRIVES/Split/uploaded">Uploaded</button>
+      </div></div>
+    <div class="btbody" id="fpBody"></div>
+    <div class="btfoot">Every time and place this device shows up in your own WigleCSV logs. <b>Latest run</b> = the drive in progress (~/WARDRIVES); <b>Uploaded</b> = finished logs (~/WARDRIVES/Split/uploaded). Copies of the same drive are counted once. Times are UTC, as Kismet logs them.</div>
+  </dialog>
   <dialog class="btdlg wldlg" id="wlDlg" aria-labelledby="wlTitle">
-    <div class="bthead"><div class="row1"><h2 id="wlTitle">IGNORED DEVICES</h2>
+    <div class="bthead"><div class="row1"><h2 id="wlTitle">WHITELIST</h2>
       <span class="cnt" id="wlCount"></span>
       <button class="xbtn" id="wlClose" aria-label="Close">×</button></div></div>
     <div class="wladd">
       <input id="wlMac" placeholder="MAC address — AA:BB:CC:DD:EE:FF" spellcheck="false" autocomplete="off" aria-label="MAC address to ignore">
       <input id="wlName" placeholder="label (optional)" spellcheck="false" autocomplete="off" aria-label="label">
-      <button class="lchip" id="wlAdd" aria-pressed="false">Ignore</button>
+      <button class="lchip" id="wlAdd" aria-pressed="false">Whitelist</button>
+      <button class="lchip" id="wlAddMute" aria-pressed="false">Mute</button>
+    </div>
+    <div class="wltabs fchips" id="wlTabs" role="group" aria-label="Show">
+      <button class="fchip" data-f="all" aria-pressed="true">All</button>
+      <button class="fchip" data-f="ignore" aria-pressed="false">🛡 Whitelisted</button>
+      <button class="fchip" data-f="mute" aria-pressed="false">🔇 Muted</button>
     </div>
     <div class="btbody" id="wlBody"></div>
-    <div class="btfoot">Ignored devices are skipped by the surveillance, tracker and drone detections — no flag, no notification, not counted. Add your own AirTag, phone or home Wi-Fi.</div>
+    <div class="btfoot"><b>Whitelisted</b> devices are skipped by the surveillance, tracker and drone detections — no flag, no notification, not counted. <b>Muted</b> devices are still flagged and listed, just without a pop-up or sound. Add your own AirTag, phone or home Wi-Fi, or tick devices in the WiFi / Bluetooth lists.</div>
   </dialog>
   <dialog class="engdlg" id="engDlg" aria-labelledby="engTitle">
     <h2 id="engTitle">Authorized engagement</h2>
@@ -1149,6 +1214,8 @@ function sigBars(dbm){
 }
 const sigCell = d => `<td class="nc"><span class="sigc" title="${d.best != null ? "strongest seen " + d.best + " dBm" : ""}">${sigBars(d.signal)}${d.signal != null ? d.signal + " dBm" : '<span class="dim">—</span>'}</span></td>`;
 const timeCells = (d, now) => `<td class="nc">${since(d.last, now)}</td><td class="nc hide-sm dim">${since(d.first, now)}</td>`;
+// 👣 button on a device row: opens its footprint (your logs) straight away.
+const footCell = d => `<td class="nc"><button class="huntbtn" data-foot="${esc(d.mac)}" data-name="${esc(d.name || d.prod || "")}" title="Footprint: every drive, time and place you've seen it">👣</button></td>`;
 const btKind = t => /tracker/i.test(t) ? "tracker" : /BR\/EDR|classic/i.test(t) ? "classic" : "ble";
 const common = {
   last:(a,b) => b.last - a.last, first:(a,b) => b.first - a.first, packets:(a,b) => b.packets - a.packets,
@@ -1162,7 +1229,7 @@ const KINDS = {
     search: "Search network name, BSSID or maker…",
     match: (d, q) => [d.name, d.mac, d.manuf, d.prod].some(x => (x || "").toLowerCase().includes(q)),
     filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["hidden","Hidden"],["open","Open"],["wpa3","WPA3"],
-              ["b24","2.4 GHz"],["b5","5 GHz"],["b6","6 GHz"],["now","Nearby now"]],
+              ["b24","2.4 GHz"],["b5","5 GHz"],["b6","6 GHz"],["now","Nearby now"],["wl","🛡 Whitelisted"],["muted","🔇 Muted"]],
     filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !d.hidden : f === "hidden" ? d.hidden : f === "open" ? d.security === "Open"
       : f === "wpa3" ? d.security === "WPA3" : f === "b24" ? d.band === "2.4" : f === "b5" ? d.band === "5"
       : f === "b6" ? d.band === "6" : true,
@@ -1174,7 +1241,7 @@ const KINDS = {
     head: `<th>Network</th><th class="hide-sm">Product / maker</th><th>Security</th><th class="nc hide-sm">Channel</th>
            <th class="nc hide-sm">Clients</th><th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
     row: (d, now) => `
-      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}${wlBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td class="hide-sm">${prodCell(d)}</td>
       <td><span class="tbadge ${esc(d.security.toLowerCase())}" title="${esc(d.crypt || "no encryption")}">${esc(d.security)}${d.enterprise ? " Ent" : ""}</span>${d.wps ? '<span class="xtra">WPS on</span>' : ""}</td>
       <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra">${d.band} GHz</span>` : ""}</td>
@@ -1185,20 +1252,20 @@ const KINDS = {
     title: "BLUETOOTH DEVICES", url: "/api/bluetooth", noun: "devices",
     search: "Search name, MAC or maker…",
     match: (d, q) => [d.name, d.mac, d.manuf, d.prod].some(x => (x || "").toLowerCase().includes(q)),
-    filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"]],
+    filters: [["all","All"],["flagged","⚠ Flagged"],["named","Named"],["tracker","Trackers"],["ble","BLE"],["classic","Classic"],["now","Nearby now"],["wl","🛡 Whitelisted"],["muted","🔇 Muted"]],
     filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name : f === "tracker" ? btKind(d.type) === "tracker"
       : f === "ble" ? btKind(d.type) !== "classic" : f === "classic" ? btKind(d.type) === "classic" : true,
     sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["first","First seen"],["packets","Packets"]],
     cmp: common,
     head: `<th>Device</th><th class="hide-sm">Product / maker</th><th>Type</th><th class="nc">Signal</th>
-           <th class="nc">Last seen</th><th class="nc hide-sm">First seen</th><th class="nc hide-sm">Packets</th>`,
+           <th class="nc">Last seen</th><th class="nc hide-sm">First seen</th><th class="nc hide-sm">Packets</th><th></th>`,
     row: (d, now) => {
       const k = btKind(d.type), label = k === "tracker" ? "Tracker" : k === "classic" ? "Classic" : "BLE";
       return `
-      <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="dn${d.name ? "" : " anon"}">${d.name ? esc(d.name) : "no name"}</span>${watchBadge(d)}${wlBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td class="hide-sm">${prodCell(d)}</td>
       <td><span class="tbadge ${k}" title="${esc(d.type)}">${label}</span></td>
-      ${sigCell(d)}${timeCells(d, now)}<td class="nc hide-sm">${fmt(d.packets)}</td>`;
+      ${sigCell(d)}${timeCells(d, now)}<td class="nc hide-sm">${fmt(d.packets)}</td>${footCell(d)}`;
     },
   },
 };
@@ -1206,23 +1273,23 @@ KINDS.all = {
   title: "ALL DEVICES", url: "/api/all-devices", noun: "devices",
   search: "Search name, MAC, maker or type…",
   match: (d, q) => [d.name, d.mac, d.manuf, d.detail, d.prod].some(x => (x || "").toLowerCase().includes(q)),
-  filters: [["all","All"],["flagged","⚠ Flagged"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"]],
+  filters: [["all","All"],["flagged","⚠ Flagged"],["wifi","WiFi"],["bt","Bluetooth"],["other","Other radios"],["named","Named"],["now","Nearby now"],["wl","🛡 Whitelisted"],["muted","🔇 Muted"]],
   filter: (d, f) => f === "flagged" ? !!d.watch : f === "named" ? !!d.name && !d.hidden : (f === "wifi" || f === "bt" || f === "other") ? d.kind === f : true,
   sorts: [["last","Last seen"],["signal","Signal"],["name","Name"],["kind","Type"],["first","First seen"]],
   cmp: Object.assign({}, common, {kind:(a,b) => a.kind.localeCompare(b.kind) || b.last - a.last}),
   head: `<th>Device</th><th>Type</th><th class="hide-sm">Product / maker</th><th class="hide-sm">Details</th>
-         <th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th>`,
+         <th class="nc">Signal</th><th class="nc">Last seen</th><th class="nc hide-sm">First seen</th><th></th>`,
   row: (d, now) => {
     const label = {wifi:"WiFi", bt:"Bluetooth", other:"Other"}[d.kind] || d.kind;
     const anon = !d.name || d.hidden;
     const nm = anon ? (d.kind === "wifi" ? "hidden network" : "no name") : esc(d.name);
     const tracker = d.kind === "bt" && /tracker/i.test(d.detail || "");
     return `
-    <td><span class="dn${anon ? " anon" : ""}">${nm}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
+    <td><span class="dn${anon ? " anon" : ""}">${nm}</span>${watchBadge(d)}${wlBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
     <td><span class="kbadge ${esc(d.kind)}">${label}</span>${tracker ? ' <span class="tbadge tracker">Tracker</span>' : ""}</td>
     <td class="hide-sm">${prodCell(d)}</td>
     <td class="hide-sm dim">${esc(d.detail || "")}</td>
-    ${sigCell(d)}${timeCells(d, now)}`;
+    ${sigCell(d)}${timeCells(d, now)}${d.kind === "bt" ? footCell(d) : "<td></td>"}`;
   },
 };
 KINDS.lora = {
@@ -1247,25 +1314,45 @@ KINDS.lora = {
     <td class="nc hide-sm">${fmt(d.heard)}</td>
     <td class="nc">${since(d.last, now)}</td>`,
 };
-const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true};
+const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true, sel:new Map(), msg:"", err:false, pin:null};
+const devSelectable = () => DEV.kind === "wifi" || DEV.kind === "bt" || DEV.kind === "all";
+const devFilterHit = (K, d, f, now) => f === "all" ? true : f === "now" ? now - d.last <= 30
+  : f === "wl" ? wlMode(d.mac) === "ignore" : f === "muted" ? wlMode(d.mac) === "mute" : K.filter(d, f);
 
 function renderDev(){
   if(!devDlg.open || !DEV.kind) return;
   const K = KINDS[DEV.kind], q = $("devSearch").value.trim().toLowerCase(), now = DEV.now, f = DEV.filter;
-  const list = DEV.devices.filter(d => (f === "all" || (f === "now" ? now - d.last <= 30 : K.filter(d, f)))
-                                    && (!q || K.match(d, q)));
+  // Pinned: the network last opened from this list, then ticked rows. They stay
+  // on top whatever the filter, search or sort, until unticked / the list closes.
+  const pinKeys = [...new Set([DEV.pin, ...DEV.sel.keys()].filter(Boolean))];
+  const pinned = pinKeys.map(m => DEV.devices.find(d => d.mac === m)).filter(Boolean);
+  const pinSet = new Set(pinned.map(d => d.mac));
+  const list = DEV.devices.filter(d => !pinSet.has(d.mac) && devFilterHit(K, d, f, now) && (!q || K.match(d, q)));
   list.sort(K.cmp[$("devSort").value] || K.cmp.last);
+  list.unshift(...pinned);
   const total = DEV.devices.length;
   $("devCount").textContent = list.length === total ? `${fmt(total)} found` : `${fmt(list.length)} of ${fmt(total)}`;
   const body = $("devBody");
+  renderSelBar();
   if(!DEV.online){ body.innerHTML = `<div class="btempty">Kismet is offline — start it to see ${K.noun}.</div>`; return; }
   if(!list.length){ body.innerHTML = `<div class="btempty">${total ? `No ${K.noun} match.` : `No ${K.noun} yet.`}</div>`; return; }
-  const shown = list.slice(0, 600);
+  const shown = list.slice(0, 600), selOk = devSelectable();
+  DEV.shown = shown;
+  const allOn = selOk && shown.every(d => DEV.sel.has(d.mac));
   const keep = body.scrollTop;
-  body.innerHTML = `<table class="bttable"><thead><tr>${K.head}</tr></thead><tbody>` +
+  body.innerHTML = `<table class="bttable"><thead><tr>${selOk ? `<th class="selc"><input type="checkbox" id="devAll" aria-label="Select all shown"${allOn ? " checked" : ""}></th>` : ""}${K.head}</tr></thead><tbody>` +
     shown.map(d => {
       const pick = DEV.kind === "wifi" || (DEV.kind === "all" && d.kind === "wifi");
-      return `<tr class="${now - d.last <= 30 ? "fresh" : ""}${pick ? " pick" : ""}"${pick ? ` tabindex="0" data-mac="${esc(d.mac)}" title="Open monitor and tools"` : ""}>${K.row(d, now)}</tr>`;
+      const on = selOk && DEV.sel.has(d.mac);
+      const pi = pinned.indexOf(d);
+      const cls = [now - d.last <= 30 ? "fresh" : "", pick ? "pick" : (selOk ? "selrow" : ""), on ? "sel" : "",
+                   pi >= 0 ? "pinned" : "", pi >= 0 && pi === pinned.length - 1 ? "lastpin" : ""].filter(Boolean).join(" ");
+      const attrs = pick ? ` tabindex="0" data-mac="${esc(d.mac)}" title="Open monitor and tools"`
+                  : selOk ? ` data-sel="${esc(d.mac)}" title="Click to select"` : "";
+      const box = selOk ? `<td class="selc" data-sel="${esc(d.mac)}"><input type="checkbox" tabindex="-1" aria-label="Select ${esc(d.mac)}"${on ? " checked" : ""}></td>` : "";
+      let cells = K.row(d, now);
+      if(pi >= 0) cells = cells.replace('<td>', `<td><span class="pintag">📌 ${d.mac === DEV.pin ? "OPENED" : "SELECTED"}</span>`);
+      return `<tr class="${cls}"${attrs}>${box}${cells}</tr>`;
     }).join("") + `</tbody></table>` +
     (list.length > shown.length ? `<div class="btempty">Showing the first ${shown.length} of ${fmt(list.length)} — search or filter to narrow down.</div>` : "");
   body.scrollTop = keep;  // don't jump to the top on each 5 s refresh
@@ -1281,7 +1368,7 @@ async function loadDev(){
 }
 function openDev(kind){
   const K = KINDS[kind];
-  DEV.kind = kind; DEV.devices = []; DEV.filter = "all";
+  DEV.kind = kind; DEV.devices = []; DEV.filter = "all"; DEV.sel = new Map(); DEV.msg = ""; DEV.pin = null;
   devDlg.classList.toggle("wifi", kind === "wifi");
   devDlg.classList.toggle("all", kind === "all");
   devDlg.classList.toggle("lora", kind === "lora");
@@ -1330,6 +1417,7 @@ const netFact = (k, v, sub) => `<div class="fact"><div class="k">${k}</div><div 
 const NDASH = '<span class="dim">—</span>';
 
 function openNet(mac){
+  if(devDlg.open && DEV.kind){ DEV.pin = mac; renderDev(); }  // keep the opened network on top of the list
   NET.mac = mac.toUpperCase(); NET.net = null; NET.tab = "overview"; NET.hist = []; NET.live = null;
   NET.prevLive = null; NET.pps = NET.bps = null; NET.msg = ""; NET.locked = new Set();
   $("netTitle").textContent = mac; $("netTitle").className = ""; $("netSub").textContent = ""; $("netLive").innerHTML = "";
@@ -1450,6 +1538,7 @@ function tabOverview(n){
     <button id="netMon">Monitor signal</button>
     ${loc ? `<button id="netMap">Show on map</button>` : ""}
     <button id="netCopy">Copy BSSID</button>
+    <button id="netFoot" title="Every drive, time and place you've seen it, from your logs">👣 Footprint</button>
     <a href="https://wigle.net/search?netid=${encodeURIComponent(n.mac)}" target="_blank" rel="noopener">Look up on WiGLE ↗</a>
   </div></section>
   ${ssids ? `<section><h3>Names it advertises</h3>${ssids}</section>` : ""}
@@ -1592,13 +1681,15 @@ function tabClients(n){
   if(!n.clients.length)
     return `<div class="btempty">${n.client_count ? `Kismet counts ${fmt(n.client_count)} client(s) but has no details for them yet.` : "No devices seen connected to this network yet."}</div>`;
   const now = NET.now;
-  return `<table class="bttable"><thead><tr><th>Device</th><th class="hide-sm">Maker</th><th class="hide-sm">Looking for</th>
-    <th class="nc">Signal</th><th class="nc hide-sm">Data</th><th class="nc">Last seen</th></tr></thead><tbody>` +
-    n.clients.map(c => `<tr class="${now - c.last <= 30 ? "fresh" : ""}">
+  return `<div class="btempty" style="padding:8px 16px;text-align:left">Click a client to open it in Foxhunt: full device lookup, and hunt it down by signal.</div>
+    <table class="bttable"><thead><tr><th>Device</th><th class="hide-sm">Maker</th><th class="hide-sm">Looking for</th>
+    <th class="nc">Signal</th><th class="nc hide-sm">Data</th><th class="nc">Last seen</th><th></th></tr></thead><tbody>` +
+    n.clients.map(c => `<tr class="clpick${now - c.last <= 30 ? " fresh" : ""}" tabindex="0" data-client="${esc(c.mac)}" title="Open in Foxhunt">
       <td><span class="dn${c.name ? "" : " anon"}">${c.name ? esc(c.name) : "no name"}</span><span class="mac">${esc(c.mac)}</span></td>
       <td class="hide-sm">${c.manuf ? esc(c.manuf) : NDASH}</td>
       <td class="hide-sm">${c.probe ? esc(c.probe) : NDASH}</td>
-      ${sigCell(c)}<td class="nc hide-sm">${netBytes(c.bytes)}</td><td class="nc">${since(c.last, now)}</td></tr>`).join("") +
+      ${sigCell(c)}<td class="nc hide-sm">${netBytes(c.bytes)}</td><td class="nc">${since(c.last, now)}</td>
+      <td class="nc"><button class="huntbtn" tabindex="-1">🦊 Foxhunt</button></td></tr>`).join("") +
     `</tbody></table>`;
 }
 function tabChannel(n){
@@ -1615,7 +1706,7 @@ function tabChannel(n){
   return head + `<table class="bttable"><thead><tr><th>Network</th><th></th><th class="nc">Channel</th><th>Security</th>
     <th class="nc">Signal</th><th class="nc">Last seen</th></tr></thead><tbody>` +
     n.neighbours.map(d => `<tr class="pick" tabindex="0" data-mac="${esc(d.mac)}">
-      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
+      <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}${wlBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td><span class="ovl ${d.overlap}">${d.overlap === "same" ? "same channel" : "overlaps"}</span></td>
       <td class="nc">${esc(d.channel)}</td><td><span class="tbadge ${esc(d.security.toLowerCase())}">${esc(d.security)}</span></td>
       ${sigCell(d)}<td class="nc">${since(d.last, now)}</td></tr>`).join("") + `</tbody></table>`;
@@ -1637,6 +1728,7 @@ $("netBody").addEventListener("click", async ev => {
   const n = NET.net, t = ev.target;
   if(t.closest("#netMon")) return setTab("monitor");
   if(t.closest("#finBtn")) return setFinder(!NET.finder.on);
+  if(t.closest("#netFoot")) return openFootprint(n.mac, n.hidden ? "" : n.ssid);
   if(t.closest("#netCopy")){
     try{ await navigator.clipboard.writeText(n.mac); t.textContent = "Copied"; }catch(e){ prompt("BSSID", n.mac); }
     return;
@@ -1651,10 +1743,14 @@ $("netBody").addEventListener("click", async ev => {
   const lk = t.closest("[data-lock]"), hp = t.closest("[data-hop]");
   if(lk) return radioCmd("lock", lk.dataset.lock);
   if(hp) return radioCmd("hop", hp.dataset.hop);
+  const cl = t.closest("tr[data-client]");
+  if(cl) return trackDevice(cl.dataset.client);
   const row = t.closest("tr.pick[data-mac]");
   if(row) openNet(row.dataset.mac);
 });
 $("netBody").addEventListener("keydown", ev => {
+  const cl = ev.target.closest && ev.target.closest("tr[data-client]");
+  if(cl && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); return trackDevice(cl.dataset.client); }
   const row = ev.target.closest && ev.target.closest("tr.pick[data-mac]");
   if(row && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); openNet(row.dataset.mac); }
 });
@@ -1673,6 +1769,11 @@ netDlg.addEventListener("click", ev => {
 });
 // Rows in the WiFi list (and WiFi rows in the all-devices list) open the network window.
 $("devBody").addEventListener("click", ev => {
+  if(ev.target.id === "devAll"){ devSelectAll(ev.target.checked); return; }
+  const fb = ev.target.closest("[data-foot]");
+  if(fb){ openFootprint(fb.dataset.foot, fb.dataset.name); return; }
+  const sel = ev.target.closest("[data-sel]");
+  if(sel){ devToggle(sel.dataset.sel); return; }
   const row = ev.target.closest("tr.pick[data-mac]"); if(row) openNet(row.dataset.mac);
 });
 $("devBody").addEventListener("keydown", ev => {
@@ -2427,7 +2528,7 @@ function updateWatch(w){
   for(const it of (w.items || [])){
     if(WATCHN.seen.has(it.mac)) continue;
     WATCHN.seen.add(it.mac);
-    if(WATCHN.primed){ showWatchToast(it); if(!WATCHN.muted && it.sev === "high") watchBeep(); }
+    if(WATCHN.primed && !isMuted(it.mac)){ showWatchToast(it); if(!WATCHN.muted && it.sev === "high") watchBeep(); }
   }
   WATCHN.primed = true;  // don't toast devices already flagged when the page opened
 }
@@ -2593,7 +2694,7 @@ function updateDrones(w){
   for(const d of DRONEN.items){
     if(DRONEN.seen.has(d.mac)) continue;
     DRONEN.seen.add(d.mac);
-    if(DRONEN.primed){ showDroneToast(d); if(!WATCHN.muted) droneBeep(); }
+    if(DRONEN.primed && !isMuted(d.mac)){ showDroneToast(d); if(!WATCHN.muted) droneBeep(); }
   }
   DRONEN.primed = true;
 }
@@ -2678,7 +2779,7 @@ function updateTrackers(w){
   for(const t of TRACKN.items){
     if(!t.following || TRACKN.follSeen.has(t.mac)) continue;
     TRACKN.follSeen.add(t.mac);
-    if(TRACKN.primed && TRACKN.notify){ showTrackerToast(t); if(!WATCHN.muted) trackerBeep(); }
+    if(TRACKN.primed && TRACKN.notify && !isMuted(t.mac)){ showTrackerToast(t); if(!WATCHN.muted) trackerBeep(); }
   }
   TRACKN.primed = true;
 }
@@ -2692,41 +2793,236 @@ if(trackerDlg) trackerDlg.addEventListener("click", ev => {
 
 // --- Ignored devices (whitelist) -------------------------------------------
 const wlDlg = $("wlDlg");
-let WL = [];
+let WL = [], WLF = "all";
+const WLMAP = new Map();  // upper-case MAC -> entry {mac, name, kind, added, mode}
+const wlMode = mac => (WLMAP.get((mac || "").toUpperCase()) || {}).mode || "";
+const isMuted = mac => wlMode(mac) === "mute";
+function wlBadge(d){
+  const m = d && wlMode(d.mac);
+  return m === "ignore" ? `<span class="wlmode" title="Whitelisted: skipped by detections">🛡 Whitelisted</span>`
+       : m === "mute" ? `<span class="wlmode mute" title="Muted: flagged, but no pop-up or sound">🔇 Muted</span>` : "";
+}
+function setWL(list){
+  WL = list || [];
+  WLMAP.clear(); for(const d of WL) WLMAP.set(d.mac.toUpperCase(), d);
+  renderWhitelist();
+  if(devDlg.open) renderDev();
+}
+// action: "add" (whitelist), "mute" or "remove". Throws with a message on failure.
+async function wlAction(action, macs, names, kind){
+  const r = await fetch("/api/whitelist", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({action, macs, names: names || {}, kind: kind || ""})});
+  if(r.status === 403) throw new Error("Only this laptop can change the whitelist (read-only view).");
+  const j = await r.json();
+  if(!r.ok || !j.devices) throw new Error(j.message || "Server error");
+  setWL(j.devices);
+  return j;
+}
 async function ignoreDevice(mac, name, kind){
   if(!mac) return;
-  try{
-    const r = await postJSON("/api/whitelist", {mac, name: name || "", kind: kind || "", action: "add"});
-    WL = r.devices || WL; renderWhitelist();
-  }catch(e){}
+  try{ await wlAction("add", [mac], {[mac]: name || ""}, kind); }catch(e){}
 }
 async function unignoreDevice(mac){
-  try{ const r = await postJSON("/api/whitelist", {mac, action: "remove"}); WL = r.devices || []; renderWhitelist(); }catch(e){}
+  try{ await wlAction("remove", [mac]); }catch(e){}
 }
 async function loadWhitelist(){
-  try{ const r = await (await fetch("/api/whitelist", {cache:"no-store"})).json(); WL = r.devices || []; }catch(e){ WL = []; }
-  renderWhitelist();
+  try{ const r = await (await fetch("/api/whitelist", {cache:"no-store"})).json(); setWL(r.devices || []); }catch(e){}
 }
 function renderWhitelist(){
   const body = $("wlBody"); if(!body) return;
-  $("wlCount").textContent = WL.length ? WL.length + " ignored" : "";
-  if(!WL.length){ body.innerHTML = `<div class="btempty">No ignored devices. Add one above, or press “Ignore” on a flagged device.</div>`; return; }
+  const nIgn = WL.filter(d => d.mode !== "mute").length, nMute = WL.length - nIgn;
+  $("wlCount").textContent = WL.length ? `${nIgn} whitelisted · ${nMute} muted` : "";
+  const list = WL.filter(d => WLF === "all" || (WLF === "mute" ? d.mode === "mute" : d.mode !== "mute"));
+  if(!list.length){
+    body.innerHTML = `<div class="btempty">${WL.length ? "Nothing in this group." : "Nothing whitelisted or muted yet. Add a MAC above, tick devices in the WiFi / Bluetooth lists, or press “Ignore” on a flagged device."}</div>`;
+    return;
+  }
+  // Is it around right now? Use whatever device list is loaded.
+  const live = new Map((DEV.devices || []).map(d => [String(d.mac || "").toUpperCase(), d]));
   const now = Math.floor(Date.now() / 1000);
-  body.innerHTML = WL.map(d => `<div class="wlrow">
-    <div class="wl-main"><div class="wl-t">${esc(d.name || "(no label)")}</div>
+  body.innerHTML = list.map(d => {
+    const mute = d.mode === "mute", l = live.get(d.mac.toUpperCase());
+    const seen = l && DEV.now && DEV.now - l.last <= 60 ? `<span class="wl-live">● nearby${l.signal != null ? " " + l.signal + " dBm" : ""}</span>` : "";
+    return `<div class="wlrow">
+    <div class="wl-main"><div class="wl-t">${esc(d.name || "(no label)")}<span class="wlmode${mute ? " mute" : ""}">${mute ? "🔇 Muted" : "🛡 Whitelisted"}</span>${seen}</div>
       <div class="wl-s">${esc(d.mac)}${d.kind ? " · " + esc(d.kind) : ""}${d.added ? " · since " + since(d.added, now) : ""}</div></div>
-    <button class="wl-x" data-mac="${esc(d.mac)}">Remove</button></div>`).join("");
-  body.querySelectorAll(".wl-x").forEach(b => b.onclick = () => unignoreDevice(b.dataset.mac));
+    <div class="wl-acts">
+      <button class="wl-x alt" data-act="track" data-mac="${esc(d.mac)}" title="Hunt it in Foxhunt">🦊</button>
+      <button class="wl-x alt" data-act="${mute ? "add" : "mute"}" data-mac="${esc(d.mac)}">${mute ? "Whitelist" : "Mute only"}</button>
+      <button class="wl-x" data-act="remove" data-mac="${esc(d.mac)}">Remove</button>
+    </div></div>`;
+  }).join("");
+  body.querySelectorAll(".wl-x").forEach(b => b.onclick = () => {
+    const mac = b.dataset.mac;
+    if(b.dataset.act === "track") return trackDevice(mac);
+    const e = WLMAP.get(mac.toUpperCase()) || {};
+    wlAction(b.dataset.act, [mac], {[mac]: e.name || ""}, e.kind).catch(err => { $("wlCount").textContent = err.message; });
+  });
 }
 function openWhitelist(){ if(wlDlg){ wlDlg.showModal(); loadWhitelist(); } }
+if($("wlBtn")) $("wlBtn").onclick = openWhitelist;
+if($("wlTabs")) $("wlTabs").addEventListener("click", ev => {
+  const b = ev.target.closest(".fchip"); if(!b) return;
+  WLF = b.dataset.f;
+  $("wlTabs").querySelectorAll(".fchip").forEach(x => x.setAttribute("aria-pressed", x === b));
+  renderWhitelist();
+});
 if($("wlClose")) $("wlClose").onclick = () => wlDlg.close();
-if($("wlAdd")) $("wlAdd").onclick = () => {
+function wlAddManual(action){
   const el = $("wlMac"), mac = el.value.trim();
   if(!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)){ el.focus(); el.style.borderColor = "var(--bad)"; return; }
   el.style.borderColor = "";
-  ignoreDevice(mac, $("wlName").value.trim(), "manual");
+  wlAction(action, [mac], {[mac]: $("wlName").value.trim()}, "manual").catch(err => { $("wlCount").textContent = err.message; });
   el.value = ""; $("wlName").value = "";
+}
+if($("wlAdd")) $("wlAdd").onclick = () => wlAddManual("add");
+if($("wlAddMute")) $("wlAddMute").onclick = () => wlAddManual("mute");
+
+// --- Selection in the WiFi / Bluetooth / all-devices lists: track, mute, whitelist ---
+function devToggle(mac){
+  if(DEV.sel.has(mac)) DEV.sel.delete(mac);
+  else { const d = DEV.devices.find(x => x.mac === mac); DEV.sel.set(mac, d || {mac}); }
+  DEV.msg = ""; renderDev();
+}
+function devSelectAll(on){
+  for(const d of DEV.shown || []){ if(on) DEV.sel.set(d.mac, d); else DEV.sel.delete(d.mac); }
+  DEV.msg = ""; renderDev();
+}
+function renderSelBar(){
+  const bar = $("devSelBar"); if(!bar) return;
+  const n = devSelectable() ? DEV.sel.size : 0;
+  bar.classList.toggle("show", n > 0 || !!DEV.msg);  // stays up to show the last action's result
+  for(const id of ["selTrack","selFoot","selMute","selIgnore","selNone"]) $(id).hidden = !n;
+  $("devSelN").textContent = n ? `${n} selected` : "";
+  $("selTrack").disabled = n !== 1;
+  $("selFoot").disabled = n !== 1;
+  $("selTrack").title = n === 1 ? "Hunt this device down in the Foxhunt window" : "Track works on one device at a time — select just one";
+  const modes = [...DEV.sel.keys()].map(wlMode);
+  $("selClear").hidden = !n || !modes.some(Boolean);
+  const m = $("devSelMsg"); m.textContent = DEV.msg; m.classList.toggle("err", DEV.err);
+}
+function devLabel(d){
+  return d.name && !d.hidden ? d.name : (d.prod || d.manuf || "");
+}
+async function devSelAction(action){
+  const items = [...DEV.sel.values()];
+  const names = {}; for(const d of items) names[d.mac] = devLabel(d);
+  const kind = DEV.kind === "all" ? "" : DEV.kind === "bt" ? "bluetooth" : "wifi";
+  try{
+    await wlAction(action, items.map(d => d.mac), names, kind);
+    const n = items.length, w = n === 1 ? "device" : "devices";
+    DEV.msg = action === "remove" ? `${n} ${w} taken off the whitelist` : action === "mute" ? `${n} ${w} muted` : `${n} ${w} whitelisted`;
+    DEV.err = false; DEV.sel.clear();
+  }catch(e){ DEV.msg = e.message; DEV.err = true; }
+  renderDev();
+}
+function trackDevice(mac){
+  const url = "/foxhunt?track=" + encodeURIComponent(mac);
+  const w = window.open(url, "foxhunt", "width=1100,height=720");
+  if(w) w.focus(); else location.href = url;
+}
+$("selTrack").onclick = () => { const [mac] = DEV.sel.keys(); if(mac) trackDevice(mac); };
+$("selMute").onclick = () => devSelAction("mute");
+$("selIgnore").onclick = () => devSelAction("add");
+$("selClear").onclick = () => devSelAction("remove");
+$("selNone").onclick = () => { DEV.sel.clear(); DEV.msg = ""; renderDev(); };
+// --- Footprint: everywhere you've seen one device, from your own logs ---------
+const fpDlg = $("fpDlg");
+const FP = {mac:"", name:"", scope:"latest", res:null, layer:null};
+const fpColor = i => `hsl(${(i * 67) % 360},85%,60%)`;
+function openFootprint(mac, name, scope){
+  if(!mac) return;
+  FP.mac = mac.toUpperCase(); FP.name = name || ""; FP.scope = scope || FP.scope || "latest";
+  $("fpScope").querySelectorAll(".fchip").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === FP.scope));
+  fpDlg.showModal();
+  loadFootprint();
+}
+async function loadFootprint(){
+  const mac = FP.mac, scope = FP.scope;
+  $("fpTitle").textContent = "FOOTPRINT · " + (FP.name || mac);
+  $("fpSub").textContent = "";
+  $("fpBody").innerHTML = `<div class="btempty">Searching your ${scope === "latest" ? "latest run" : "uploaded"} logs for ${esc(mac)}…</div>`;
+  let r;
+  try{ r = await (await fetch(`/api/footprint?mac=${encodeURIComponent(mac)}&scope=${scope}`, {cache:"no-store"})).json(); }
+  catch(e){ $("fpBody").innerHTML = `<div class="btempty">Couldn't reach the dashboard server.</div>`; return; }
+  if(mac !== FP.mac || scope !== FP.scope) return;  // switched meanwhile
+  FP.res = r; renderFootprint();
+}
+function renderFootprint(){
+  const r = FP.res, body = $("fpBody");
+  if(!r || !r.ok){ body.innerHTML = `<div class="btempty">${esc((r && r.error) || "Lookup failed.")}</div>`; return; }
+  $("fpSub").textContent = `${r.files_searched} log${r.files_searched === 1 ? "" : "s"} searched · ${r.ms} ms`;
+  if(!r.sightings){
+    body.innerHTML = `<div class="btempty">Not in your ${r.scope === "latest" ? "latest run's" : "uploaded"} logs${r.folders && r.folders.length ? ` (${esc(r.folders.join(", "))})` : " — folder not found"}.
+      ${r.scope === "latest" ? `<br><br><button class="lchip" id="fpTryUp">Search uploaded logs</button>` : ""}</div>`;
+    const b = $("fpTryUp"); if(b) b.onclick = () => { FP.scope = "uploaded"; openFootprint(FP.mac, FP.name, "uploaded"); };
+    return;
+  }
+  const types = Object.entries(r.types || {}).map(([k, v]) => `${k} ${fmt(v)}`).join(" · ");
+  const day = t => (t || "").slice(0, 10), span = day(r.first) === day(r.last) ? day(r.first) : `${day(r.first)} → ${day(r.last)}`;
+  body.innerHTML = `<div class="fpsum">
+      <div><div class="k">Sightings</div><div class="v">${fmt(r.sightings)}</div></div>
+      <div><div class="k">Logs / drives</div><div class="v">${fmt(r.drives.length)}</div></div>
+      <div><div class="k">First</div><div class="v"><small>${esc(r.first)}</small></div></div>
+      <div><div class="k">Last</div><div class="v"><small>${esc(r.last)}</small></div></div>
+    </div>
+    <div class="fpmeta">
+      ${r.names.length ? `<span>Names: <b>${r.names.map(esc).join(", ")}</b></span>` : ""}
+      <span class="dim">${esc(types)}${r.auth ? " · " + esc(r.auth) : ""}</span>
+      ${r.located ? `<button class="lchip" id="fpMapAll" style="margin-left:auto">🗺 Show all on map</button>` : `<span class="dim" style="margin-left:auto">no GPS positions</span>`}
+    </div>` +
+    r.drives.map((d, i) => `<div class="fpdrive">
+      <span class="sw" style="background:${fpColor(i)}"></span>
+      <div class="m"><div><b>${esc(d.first.slice(0, 16))}</b>${d.last.slice(0, 16) !== d.first.slice(0, 16) ? ` → ${esc(d.last.slice(d.first.slice(0,10) === d.last.slice(0,10) ? 11 : 0, 16))}` : ""}
+        · ${fmt(d.count)} sighting${d.count === 1 ? "" : "s"}${d.best != null ? ` · best ${d.best} dBm` : ""}</div>
+        <div class="f">${esc(d.folder)}/${esc(d.file)}</div></div>
+      ${d.located ? `<button class="lchip" data-fpd="${i}">Map</button>` : ""}
+    </div>`).join("");
+  const all = $("fpMapAll"); if(all) all.onclick = () => showFootprintOnMap(null);
+  body.querySelectorAll("[data-fpd]").forEach(b => b.onclick = () => showFootprintOnMap(+b.dataset.fpd));
+}
+async function showFootprintOnMap(drive){
+  const r = FP.res; if(!r || !r.located) return;
+  fpDlg.close();
+  await openMap();
+  if(!MAP.map) return;
+  setFollow(false);
+  if(FP.layer) FP.layer.remove();
+  FP.layer = L.layerGroup().addTo(MAP.map);
+  const pts = r.points.filter(p => drive == null || p[4] === drive);
+  const ll = [];
+  for(const [lat, lon, rssi, when, di] of pts){
+    const c = fpColor(di), d = r.drives[di] || {};
+    L.circleMarker([lat, lon], {radius: Math.max(4, Math.min(10, (rssi + 100) / 6)), weight:1, color:"#000", fillColor:c, fillOpacity:.85})
+      .bindPopup(`<b>${esc(FP.name || r.mac)}</b><br>${esc(when)} UTC · ${rssi} dBm<br><span style="opacity:.7">${esc(d.file || "")}</span>`)
+      .addTo(FP.layer);
+    ll.push([lat, lon]);
+  }
+  if(ll.length) MAP.map.fitBounds(L.latLngBounds(ll), {padding:[40,40], maxZoom:17});
+  const b = $("lyFoot"); b.hidden = false;
+  b.textContent = `👣 ${FP.name || r.mac}${drive != null ? " (1 log)" : ""} ✕`;
+}
+function clearFootprint(){ if(FP.layer){ FP.layer.remove(); FP.layer = null; } $("lyFoot").hidden = true; }
+$("lyFoot").onclick = clearFootprint;
+$("fpClose").onclick = () => fpDlg.close();
+$("fpScope").addEventListener("click", ev => {
+  const b = ev.target.closest(".fchip"); if(!b) return;
+  FP.scope = b.dataset.s;
+  $("fpScope").querySelectorAll(".fchip").forEach(x => x.setAttribute("aria-pressed", x === b));
+  loadFootprint();
+});
+fpDlg.addEventListener("click", ev => {
+  if(ev.target !== fpDlg) return;
+  const r = fpDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) fpDlg.close();
+});
+$("selFoot").onclick = () => {
+  const [d] = DEV.sel.values(); if(d) openFootprint(d.mac, devLabel(d));
 };
+window.openFootprint = openFootprint;  // used by the Foxhunt window
+
+loadWhitelist();
+setInterval(loadWhitelist, 30000);  // pick up changes made from another tab
 if($("wlMac")) $("wlMac").addEventListener("keydown", ev => { if(ev.key === "Enter") $("wlAdd").click(); });
 function syncTrkNotify(){
   const b = $("trkNotify"); if(!b) return;
