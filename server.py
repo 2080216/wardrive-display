@@ -48,6 +48,8 @@ import drones
 import allowlist
 import rankings
 import tiles
+import foxhunt
+import devid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
@@ -1029,7 +1031,28 @@ BT_FIELDS = [
     ["bluetooth.device/bluetooth.device.service_uuid_strs", "uuids"],
     ["bluetooth.device/bluetooth.device.manuf_company_id", "cid"],
     ["bluetooth.device/bluetooth.device.manuf_data", "mdata"],
+    ["bluetooth.device/bluetooth.device.major_class", "bt_major"],
+    ["bluetooth.device/bluetooth.device.minor_class", "bt_minor"],
+    ["bluetooth.device/bluetooth.device.service_data_bytes", "svc_data"],
+    ["bluetooth.device/bluetooth.device.txpower", "txpower"],
 ]
+
+
+def _wps(r):
+    """WPS identity fields from a Kismet row (WIFI_FIELDS / foxhunt aliases)."""
+    return {k: (r.get("wps_" + k) or "") for k in ("manuf", "model_name", "model_number", "device_name")}
+
+
+def _add_product(dev, kind, dtype="", uuids=None, cid=None, mdata=None, row=None):
+    """Fing-style guess of what the device is (devid.py) -> prod / prod_icon / prod_cat / prod_how."""
+    row = row or {}
+    r = devid.identify(kind, dev.get("mac"), dev.get("name"), dev.get("manuf"), dtype,
+                       uuids=uuids, cid=cid, mdata=mdata, wps=_wps(row) if kind == "wifi" else None,
+                       bt_class=(row.get("bt_major") or "", row.get("bt_minor") or "") if kind == "bt" else None,
+                       svc_data=row.get("svc_data"))
+    if r:
+        dev.update(prod=r["product"], prod_icon=r["icon"], prod_cat=r["cat"], prod_how=r["how"])
+    return dev
 
 
 def bluetooth_devices():
@@ -1059,6 +1082,7 @@ def bluetooth_devices():
                 "packets": int(r.get("packets") or 0),
             })
             watchlist.tag(out[-1], uuids=r.get("uuids"), cid=r.get("cid"), mdata=r.get("mdata"))
+            _add_product(out[-1], "bt", r.get("type") or "", r.get("uuids"), r.get("cid"), r.get("mdata"), row=r)
             if out[-1].get("watch") and allowlist.contains(out[-1]["mac"]):
                 out[-1]["watch"] = ""  # user chose to ignore this device
     out.sort(key=lambda d: -d["last"])
@@ -1082,6 +1106,10 @@ WIFI_FIELDS = [
     [_SSID + "ssid", "ssid"],
     [_SSID + "cloaked", "cloaked"],
     [_SSID + "wps_state", "wps"],
+    [_SSID + "wps_manuf", "wps_manuf"],
+    [_SSID + "wps_model_name", "wps_model_name"],
+    [_SSID + "wps_model_number", "wps_model_number"],
+    [_SSID + "wps_device_name", "wps_device_name"],
 ]
 
 
@@ -1144,6 +1172,7 @@ def wifi_networks():
             "packets": int(r.get("packets") or 0),
         })
         watchlist.tag(out[-1])
+        _add_product(out[-1], "wifi", "Wi-Fi AP", row=r)
         if out[-1].get("watch") and allowlist.contains(out[-1]["mac"]):
             out[-1]["watch"] = ""  # user chose to ignore this device
     out.sort(key=lambda d: -d["last"])
@@ -1524,6 +1553,23 @@ def poll_loop():
         time.sleep(POLL_SECONDS)
 
 
+def _fox_gps():
+    """Current position for the foxhunt (heading_now takes _lock itself)."""
+    heading = heading_now()
+    with _lock:
+        return {"lat": state["lat"], "lon": state["lon"], "fix": bool(state["gps_active"]),
+                "heading": heading}
+
+
+# Foxhunt: signal list + direction/distance finding for one target (foxhunt.py).
+# Its thread only queries Kismet / the Meshtastic radio while the page is open.
+FOX = foxhunt.Foxhunt(
+    kismet_post=kismet_post, gps=_fox_gps,
+    drones=lambda: drones_summary()["items"],
+    tag=watchlist.tag, allowed=allowlist.contains,
+    mesh_source=_site_opt("foxhunt", "mesh") or "auto")
+
+
 # Authorized engagement (off unless [engage] enabled = true). This is the only
 # part of the dashboard that transmits; see engage.py.
 ENGAGE_ON = _site_opt("engage", "enabled").lower() in ("1", "true", "yes", "on")
@@ -1677,6 +1723,13 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path == "/api/log-drive":
             row = log_drive("manual")
             self._send(200, json.dumps({"ok": True, "logged": row is not None, "drive": row}))
+        elif self.path == "/api/foxhunt/target":
+            body = self._local_json()  # choosing what to hunt: this machine only
+            if body is None:
+                return
+            FOX.touch()
+            ok = FOX.set_target(str(body.get("key") or ""))
+            self._send(200 if ok else 404, json.dumps({"ok": ok}))
         elif self.path == "/api/pause":
             if self._local_json() is None:  # only from this laptop
                 return
@@ -1896,6 +1949,20 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, json.dumps(trackers_summary()))
         elif self.path.startswith("/api/drones"):
             self._send(200, json.dumps(drones_summary()))
+        elif self.path == "/foxhunt" or self.path.startswith("/foxhunt?"):
+            try:
+                with open(os.path.join(HERE, "foxhunt.html"), "rb") as fh:
+                    self._send(200, fh.read(), "text/html; charset=utf-8")
+            except FileNotFoundError:
+                self._send(500, "foxhunt.html missing", "text/plain")
+        elif self.path.startswith("/api/foxhunt/signals"):
+            FOX.touch()
+            body = FOX.signals()
+            body["local"] = self._is_local()
+            self._send(200, json.dumps(body))
+        elif self.path.startswith("/api/foxhunt/hunt"):
+            FOX.touch()
+            self._send(200, json.dumps(FOX.hunt()))
         elif self.path.startswith("/api/whitelist"):
             self._send(200, json.dumps({"devices": allowlist.items(), "count": allowlist.count()}))
         elif self.path.startswith("/api/threats"):
@@ -1998,6 +2065,7 @@ def main():
     threading.Thread(target=threats_loop, daemon=True).start()
     threading.Thread(target=lora_loop, daemon=True).start()
     RANKINGS.start()
+    FOX.start()
     SKY.start()
     srv = DashboardServer(("0.0.0.0", LISTEN_PORT), Handler)
     _server = srv
