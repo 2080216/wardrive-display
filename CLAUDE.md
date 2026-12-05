@@ -67,6 +67,8 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `drones.py` | Drone/UAV spotting from Kismet's Remote ID / DroneID records. |
 | `gpsd_sky.py` | Satellite sky view read straight from gpsd (own thread). |
 | `lora.py` | LoRa/mesh nodes pulled from a Cardputer Quartermaster `lora_bridge`. |
+| `devid.py` | Fing-style product/category guess per device (Apple Continuity, names/SSIDs, BLE service + company IDs from the bundled Bluetooth SIG lists in `data/`, MAC maker, randomized MAC). Used by `server.py` (`_add_product` → `prod*` fields) and `foxhunt.py`. |
+| `foxhunt.py` | Foxhunt window (`foxhunt.html`, `/api/foxhunt/*`): signal list strongest-first + camera/phone/drone tags on top of `watchlist`, RSSI distance, GPS signal-gradient direction, receive-only Meshtastic local-API client (hand-decoded protobufs). Own thread; queries only while the page is open. |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
 | `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |
 | `bin/kismet-supervise.py` | Supervises Kismet: picks adapters each (re)start, hot-adds, quarantines crash-culprit adapters (Kismet 2026.10 segfaults on helper death). |
