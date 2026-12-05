@@ -3,7 +3,7 @@
 The live tiles count only the drive in progress (and the drives.csv sums count
 a device again on every drive it shows up in). This reads the WigleCSV logs --
 the same folders as the footprint search: the Kismet log folder (the drive in
-progress) and ~/WARDRIVES/Split/uploaded (finished logs, recursive) -- and
+progress) and ~/WARDRIVES/uploaded (finished logs, recursive) -- and
 counts each MAC once per day and once overall, split into WiFi networks, BLE
 and classic Bluetooth. Split/merged copies of a log contain the same MACs, so
 they don't inflate anything.

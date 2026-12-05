@@ -6,7 +6,7 @@ Works for WiFi, BLE and classic Bluetooth rows, offline. Two scopes:
 
   latest   -- the logs directly in the Kismet log folder (~/WARDRIVES, not its
               subfolders): the drive in progress, written live by Kismet.
-  uploaded -- everything under ~/WARDRIVES/Split/uploaded, where finished
+  uploaded -- everything under ~/WARDRIVES/uploaded, where finished
               logs end up.
 
 No index: the logs are memory-mapped and scanned for "\\n<MAC>," which takes
