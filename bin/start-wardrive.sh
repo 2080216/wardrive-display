@@ -37,13 +37,14 @@ fi
 #     config.ini's [ap] iface). cleanup() still tears it down when this window
 #     closes, in case it was left running.
 
-# 2) Open the dashboard in the browser once it responds.
+# 2) Open the dashboard once it responds -- in its own app window when a
+#    Chromium-family browser is installed, else a normal tab (open-dashboard.sh).
 (
   for _ in $(seq 1 25); do
     curl -s -m1 "$URL" >/dev/null 2>&1 && break
     sleep 0.3
   done
-  xdg-open "$URL" >/dev/null 2>&1
+  "$PROJECT/bin/open-dashboard.sh" "$URL"
 ) &
 
 # 3) Start Kismet as the current user (no sudo).

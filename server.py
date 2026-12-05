@@ -52,6 +52,7 @@ import tiles
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
 TRACK_FILE = os.path.join(HERE, "track.json")
+SUPERVISE_FILE = os.path.join(HERE, "supervise.json")  # written by bin/kismet-supervise.py
 DRIVES_LOG = os.path.join(HERE, "drives.csv")
 # Devices the user has chosen to ignore in detections (git-ignored).
 allowlist.init(os.path.join(HERE, "whitelist.json"))
@@ -651,7 +652,7 @@ def save_state():
 # A None entry marks a break (GPS lost / paused) so the map doesn't draw a
 # straight line across the gap.
 # ---------------------------------------------------------------------------
-track = {"id": 0, "points": [], "break": True}
+track = {"id": 0, "points": [], "break": True, "gaps": []}
 _track_saved = 0.0
 TRACK_STEP_MI = 0.0062  # record a point every ~10 m of movement
 TRACK_MAX = 200000
@@ -664,6 +665,7 @@ def load_track():
         track["points"] = [p if p is None else [float(p[0]), float(p[1])]
                            for p in saved.get("points", [])]
         track["id"] = int(saved.get("id", 0))
+        track["gaps"] = [g for g in saved.get("gaps", []) if isinstance(g, dict)]
     except Exception:
         pass
     track["break"] = True
@@ -676,7 +678,8 @@ def save_track(force=False):
     _track_saved = time.time()
     try:
         with _lock:
-            data = json.dumps({"id": track["id"], "points": track["points"]})
+            data = json.dumps({"id": track["id"], "points": track["points"],
+                               "gaps": track["gaps"]})
         tmp = TRACK_FILE + ".tmp"
         with open(tmp, "w") as fh:
             fh.write(data)
@@ -707,7 +710,145 @@ def track_reset():
         track["points"] = []
         track["id"] = int(time.time())
         track["break"] = True
+        track["gaps"] = []
     save_track(force=True)
+
+
+# ---------------------------------------------------------------------------
+# Kismet restarts and data gaps. bin/kismet-supervise.py records every Kismet
+# start / crash in supervise.json; the poll loop records each stretch where
+# Kismet was unreachable mid-drive (a "gap": nothing was captured or counted).
+# Gaps live with the route so the map can mark where they happened.
+# ---------------------------------------------------------------------------
+GAP_MIN_SECONDS = 5        # shorter outages are just a slow poll, not a gap
+GAP_MAX_KEEP = 500
+GAP_BRIDGE_MPH = 100       # count miles across a gap only if this is plausible
+_gap_open = None           # {"start": ts, "a": [lat, lon] | None} while Kismet is down
+_ever_online = False       # no gap before Kismet first answers this launch
+_sup_cache = {"mtime": None, "data": None}
+
+
+def _gap_begin():
+    """Call with _lock held when a poll fails."""
+    global _gap_open
+    if _ever_online and _gap_open is None:
+        _gap_open = {"start": time.time(),
+                     "a": [state["lat"], state["lon"]] if state["gps_active"] else None}
+
+
+def _gap_end(lat, lon, active):
+    """Call with _lock held on the first good poll after a failure."""
+    global _gap_open, _last_point
+    g, _gap_open = _gap_open, None
+    if g is None:
+        return
+    end = time.time()
+    secs = end - g["start"]
+    if secs < GAP_MIN_SECONDS:
+        return
+    b = [lat, lon] if active and lat is not None else None
+    gap = {"start": round(g["start"], 1), "end": round(end, 1), "secs": round(secs),
+           "a": g["a"], "b": b, "miles": 0.0}
+    # Still on the odometer: you drove it, Kismet just wasn't listening.
+    # Straight line between the last and first fix, so an under-count on a
+    # winding road; skipped when the jump is implausible for the time.
+    if g["a"] and b:
+        d = haversine_miles(g["a"][0], g["a"][1], b[0], b[1])
+        if d / (secs / 3600) <= GAP_BRIDGE_MPH:
+            gap["miles"] = round(d, 3)
+            state["miles"] = round(state["miles"] + d, 3)
+            state["total_miles"] = round(state["total_miles"] + d, 3)
+    _last_point = None
+    track["break"] = True     # the route line stops and restarts across the gap
+    track["gaps"].append(gap)
+    del track["gaps"][:-GAP_MAX_KEEP]
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except PermissionError:
+        return True
+    except (OSError, TypeError, ValueError):
+        return False
+
+
+def _supervise_session():
+    """The supervisor's record for this drive, or None (re-read on change)."""
+    try:
+        mt = os.path.getmtime(SUPERVISE_FILE)
+    except OSError:
+        return None
+    if mt != _sup_cache["mtime"]:
+        try:
+            with open(SUPERVISE_FILE) as fh:
+                _sup_cache["data"] = json.load(fh)
+        except (OSError, ValueError):
+            return _sup_cache["data"]  # mid-write; keep the last good copy
+        _sup_cache["mtime"] = mt
+    sess = _sup_cache["data"]
+    if not isinstance(sess, dict):
+        return None
+    alive = not sess.get("ended") and _pid_alive(sess.get("pid"))
+    # An old session from an earlier drive doesn't belong on this dashboard.
+    if not alive and float(sess.get("started") or 0) < DRIVE_START - 60:
+        return None
+    return dict(sess, alive=alive)
+
+
+def _crashes(sess):
+    """Kismet crashes from the supervisor record, oldest first."""
+    runs = (sess or {}).get("runs") or []
+    out = []
+    for i, r in enumerate(runs):
+        if r.get("exit") != "crash":
+            continue
+        nxt = runs[i + 1]["start"] if i + 1 < len(runs) else None
+        out.append({"at": r.get("end"), "signal": r.get("signal"),
+                    "after_min": round(((r.get("end") or 0) - (r.get("start") or 0)) / 60, 1),
+                    "blamed": r.get("blamed") or [], "restarted": nxt})
+    return out
+
+
+def _tag_gaps(gaps, crashes):
+    """Mark the gaps that a Kismet crash explains."""
+    out = []
+    for g in gaps:
+        c = next((c for c in crashes if c["at"] and g["start"] - 15 <= c["at"] <= g["end"]), None)
+        out.append(dict(g, crash=bool(c), signal=c["signal"] if c else None,
+                        blamed=c["blamed"] if c else []))
+    return out
+
+
+def kismet_health():
+    """Restarts + data gaps for this drive, for the status bar and its dialog."""
+    sess = _supervise_session()
+    crashes = _crashes(sess)
+    with _lock:
+        gaps = list(track["gaps"])
+        down = dict(_gap_open) if _gap_open else None
+    now = time.time()
+    tagged = _tag_gaps(gaps, crashes)
+    gap_secs = sum(g["secs"] for g in gaps)
+    if down and now - down["start"] >= GAP_MIN_SECONDS:
+        gap_secs += now - down["start"]
+    runs = (sess or {}).get("runs") or []
+    last = runs[-1] if runs else None
+    return {
+        "supervised": bool(sess and sess.get("alive")),
+        "restarts": len(crashes),
+        "restarting": bool(sess and sess.get("alive") and last and last.get("exit") == "crash"),
+        "down_since": down["start"] if down else None,
+        "gaps": len(gaps),
+        "gap_secs": round(gap_secs),
+        "gap_miles": round(sum(g.get("miles", 0) for g in gaps), 2),
+        "crashes": crashes[-30:][::-1],
+        "gap_list": tagged[-30:][::-1],
+        "logs": sum(len(r.get("logs") or []) for r in runs),
+        "merged": (sess or {}).get("merged"),
+        "log_dir": (sess or {}).get("log_dir"),
+    }
 
 
 _last_log_ts = 0.0
@@ -1296,7 +1437,7 @@ def haversine_miles(a_lat, a_lon, b_lat, b_lon):
 
 
 def poll_loop():
-    global _last_point
+    global _last_point, _ever_online
     while True:
         with _lock:
             paused = state["paused"]
@@ -1335,6 +1476,8 @@ def poll_loop():
             speed_kmh = float(loc.get("kismet.common.location.speed", 0) or 0)
 
             with _lock:
+                _gap_end(lat, lon, fix >= 2 and lat is not None)
+                _ever_online = True
                 state["online"] = True
                 state["error"] = ""
                 state["wifi"] = networks
@@ -1367,6 +1510,7 @@ def poll_loop():
             save_track()
         except urllib.error.HTTPError as e:
             with _lock:
+                _gap_begin()
                 state["online"] = False
                 if e.code in (401, 403):
                     state["error"] = "Kismet auth failed -- set KISMET_USER / KISMET_PASS"
@@ -1374,6 +1518,7 @@ def poll_loop():
                     state["error"] = f"Kismet HTTP {e.code}"
         except Exception as e:
             with _lock:
+                _gap_begin()
                 state["online"] = False
                 state["error"] = f"Kismet not reachable ({e.__class__.__name__})"
         time.sleep(POLL_SECONDS)
@@ -1433,12 +1578,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
-    VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png"}
+    VENDOR_TYPES = {".js": "text/javascript", ".css": "text/css", ".png": "image/png",
+                    ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json"}
 
     def _send_vendor(self):
-        """Serve bundled libraries (the map code) so the map works offline."""
+        """Serve bundled libraries (the map code) so the map works offline, and
+        the app-window manifest + icon under /app/."""
         rel = self.path.split("?", 1)[0].lstrip("/")
-        root = os.path.join(HERE, "vendor")
+        root = os.path.join(HERE, rel.split("/", 1)[0])
         full = os.path.realpath(os.path.join(HERE, rel))
         ctype = self.VENDOR_TYPES.get(os.path.splitext(full)[1])
         if not full.startswith(root + os.sep) or not ctype or not os.path.isfile(full):
@@ -1680,7 +1827,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Tile-Source", src)
             self.end_headers()
             self.wfile.write(data)
-        elif self.path.startswith("/vendor/"):
+        elif self.path.startswith(("/vendor/", "/app/")):
             self._send_vendor()
         elif self.path == "/api/ap/adapters":
             if not self._is_local():  # choosing wlan radios: this laptop only
@@ -1704,6 +1851,7 @@ class Handler(BaseHTTPRequestHandler):
             body["threats"] = threats_summary()
             body["lora"] = lora_summary()
             body["ap"] = ap_summary()
+            body["health"] = kismet_health()
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/track") and not self.path.startswith("/api/trackers"):
             # Incremental: the page sends how many points it has (?from=N for
@@ -1722,6 +1870,8 @@ class Handler(BaseHTTPRequestHandler):
                         "pos": [state["lat"], state["lon"]] if state["gps_active"] else None,
                         "fix": state["gps_fix"], "miles": state["miles"],
                         "speed_mph": state["speed_mph"]}
+                gaps = list(track["gaps"])
+            body["gaps"] = _tag_gaps(gaps, _crashes(_supervise_session()))
             self._send(200, json.dumps(body))
         elif self.path.startswith("/api/gps"):
             body = SKY.details()
