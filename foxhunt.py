@@ -557,6 +557,121 @@ def _dbm(v):
         return None
     return int(v) if -150 < v < 0 else None
 
+# Everything worth showing about one device in the Foxhunt "device lookup"
+# panel. Fields a device doesn't have come back missing/zero; that's fine.
+INFO_FIELDS = KISMET_FIELDS + [
+    ["kismet.device.base.phyname", "phy"],
+    ["kismet.device.base.first_time", "first"],
+    ["kismet.device.base.packets.total", "packets"],
+    ["kismet.device.base.datasize", "bytes"],
+    ["kismet.device.base.channel", "channel"],
+    ["kismet.device.base.frequency", "freq"],
+    ["kismet.device.base.crypt", "crypt"],
+    ["kismet.device.base.signal/kismet.common.signal.min_signal", "sig_min"],
+    ["kismet.device.base.signal/kismet.common.signal.max_signal", "sig_max"],
+    ["kismet.device.base.location/kismet.common.location.avg_loc/kismet.common.location.geopoint", "avg_loc"],
+    ["kismet.device.base.seenby", "seenby"],
+    ["bluetooth.device/bluetooth.device.txpower", "txpower"],
+    ["dot11.device/dot11.device.last_beaconed_ssid_record/dot11.advertisedssid.ssid", "ssid"],
+    ["dot11.device/dot11.device.last_beaconed_ssid_record/dot11.advertisedssid.beacon_info", "beacon_info"],
+    ["dot11.device/dot11.device.advertised_ssid_map", "adv_ssids"],
+    ["dot11.device/dot11.device.probed_ssid_map", "probed_ssids"],
+    ["dot11.device/dot11.device.num_associated_clients", "clients"],
+    ["dot11.device/dot11.device.last_bssid", "last_bssid"],
+    ["dot11.device/dot11.device.client_map", "client_map"],
+]
+
+
+def _records(v):
+    """Kismet maps come back as a dict or a list depending on the field."""
+    if isinstance(v, dict):
+        return [x for x in v.values() if isinstance(x, dict)]
+    if isinstance(v, list):
+        return [x for x in v if isinstance(x, dict)]
+    return []
+
+
+def mac_facts(mac):
+    """What the MAC address itself says."""
+    try:
+        b0 = int(mac.split(":")[0], 16)
+    except (ValueError, AttributeError, IndexError):
+        return {}
+    local = bool(b0 & 0x02)
+    return {"oui": mac[:8].upper(), "randomized": local, "multicast": bool(b0 & 0x01),
+            "note": ("Private / randomized address: the maker can't be read from the MAC, "
+                     "and it may change (phones rotate it every ~15 min)") if local else
+                    "Globally unique address: the first half (OUI) is registered to the maker"}
+
+
+def device_info(r, kind):
+    """Turn one Kismet device record into the lookup panel's facts."""
+    mac = r.get("mac") or ""
+    manuf = r.get("manuf") or ""
+    name = (r.get("name") or "").strip()
+    info = {"mac": mac, "kind": kind, "name": "" if name == mac else name,
+            "manuf": "" if manuf.lower() == "unknown" else manuf, "type": r.get("type") or "",
+            "phy": r.get("phy") or "", "first": int(r.get("first") or 0), "last": int(r.get("last") or 0),
+            "packets": int(r.get("packets") or 0), "bytes": int(r.get("bytes") or 0),
+            "channel": str(r.get("channel") or ""), "freq": int(r.get("freq") or 0),
+            "sig": _dbm(r.get("sig")), "sig_min": _dbm(r.get("sig_min")), "sig_max": _dbm(r.get("sig_max")),
+            "radios": len(_records(r.get("seenby"))), "mac_facts": mac_facts(mac)}
+    loc = r.get("avg_loc")
+    if isinstance(loc, list) and len(loc) == 2 and any(loc):
+        info["avg_loc"] = {"lat": round(float(loc[1]), 6), "lon": round(float(loc[0]), 6)}
+    wps = {k: (r.get("wps_" + k) or r.get("pwps_" + k) or "")
+           for k in ("manuf", "model_name", "model_number", "device_name")} if kind == "wifi" else None
+    if wps and any(wps.values()):
+        info["wps"] = {k: v for k, v in wps.items() if v}
+    pr = devid.identify(kind, mac, info["name"], info["manuf"], info["type"],
+                        uuids=r.get("uuids"), cid=r.get("cid"), mdata=r.get("mdata"), wps=wps,
+                        bt_class=(r.get("bt_major") or "", r.get("bt_minor") or "") if kind == "bt" else None,
+                        svc_data=r.get("svc_data"))
+    if pr:
+        info.update(prod=pr["product"], prod_icon=pr["icon"], prod_cat=pr["cat"], prod_how=pr["how"],
+                    prod_vendor=pr.get("vendor") or "")
+    if kind == "bt":
+        cid = _cid(r.get("cid"))
+        if cid is not None and r.get("cid") not in ("", "0", 0):
+            info["company"] = {"id": f"0x{cid:04X}", "name": "none registered (test / hobby ID 0xFFFF)" if cid == 0xFFFF
+                               else devid.company_name(r.get("cid")) or "unknown company ID"}
+        svcs = []
+        for u in r.get("uuids") or []:
+            u = str(u)
+            m = re.fullmatch(r"(?:0000)?([0-9a-fA-F]{4})(?:-0000-1000-8000-00805f9b34fb)?", u)
+            svcs.append({"uuid": u, "name": devid.UUIDS.get(m.group(1).lower(), "") if m
+                         else "custom (vendor-specific) service"})
+        if svcs:
+            info["services"] = svcs
+        if r.get("mdata"):
+            info["mdata"] = str(r.get("mdata"))[:96]
+        if r.get("bt_major"):
+            info["bt_class"] = " / ".join(str(x) for x in (r.get("bt_major"), r.get("bt_minor")) if x)
+        if r.get("txpower"):
+            info["txpower"] = r.get("txpower")
+    else:
+        info["crypt"] = r.get("crypt") or ""
+        adv = sorted({(x.get("dot11.advertisedssid.ssid") or "") for x in _records(r.get("adv_ssids"))} - {""})
+        if r.get("ssid") and r["ssid"] not in adv:
+            adv.insert(0, r["ssid"])
+        if adv:
+            info["ssids"] = adv[:20]
+        probed = sorted({(x.get("dot11.probedssid.ssid") or "") for x in _records(r.get("probed_ssids"))} - {""})
+        if probed:
+            info["probed"] = probed[:30]
+        if r.get("beacon_info"):
+            info["beacon_info"] = r["beacon_info"]
+        info["clients"] = int(r.get("clients") or 0)
+        cm = r.get("client_map")
+        aps = sorted(k for k in cm.keys()) if isinstance(cm, dict) else []
+        if aps:
+            info["connected_to"] = aps[:10]
+        lb = r.get("last_bssid") or ""
+        if lb and lb != mac and lb != "00:00:00:00:00:00":
+            info["last_bssid"] = lb
+    return info
+
+
 
 class Foxhunt:
     def __init__(self, kismet_post, gps, drones=None, tag=None, allowed=None, mesh_source="auto"):
@@ -796,6 +911,58 @@ class Foxhunt:
                     out["conf"] = "low"
                 out["bearing"], out["bearing_src"] = round(brg), "gradient"
         return out
+
+    def info(self, key):
+        """Device lookup for the Foxhunt panel: everything Kismet knows about one
+        device (all its records, merged), decoded. Mesh / drone entries come from
+        the live list. Runs on the request thread; it's one small Kismet query."""
+        import json
+        with self._lock:
+            item = next((d for d in self._list if d["key"] == key), None)
+            if not item and self._target and self._target["key"] == key:
+                item = dict(self._target)
+        if key.startswith("m:") or (item and item.get("kind") in ("mesh", "drone")):
+            return {"ok": bool(item), "source": "list", "info": item}
+        mac = key[2:] if key.startswith("k:") else ""
+        if not re.fullmatch(r"[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}", mac):
+            return {"ok": False, "error": "unknown device"}
+        try:
+            rows = json.loads(self._kpost(f"/devices/by-mac/{mac}/devices.json",
+                                          {"fields": INFO_FIELDS}, 8) or "[]")
+        except Exception as e:  # Kismet down / busy
+            return {"ok": False, "error": f"Kismet: {e}", "info": item}
+        rows = [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+        if not rows:
+            return {"ok": False, "error": "Kismet has no record of this device", "info": item}
+        # A MAC can have several records (e.g. an AP and the client it also is).
+        rows.sort(key=lambda r: -int(r.get("packets") or 0))
+        r = rows[0]
+        phy = (r.get("phy") or "").lower()
+        kind = "bt" if ("bluetooth" in phy or "btle" in phy) else "wifi"
+        info = device_info(r, kind)
+        if self._tag:
+            self._tag(info, uuids=r.get("uuids"), cid=r.get("cid"), mdata=r.get("mdata"))
+        if item:
+            for k in ("watch", "watch_label", "watch_sev", "watch_note"):
+                if item.get(k) and not info.get(k):
+                    info[k] = item[k]
+        # Name the access points a client is connected to (one small query each).
+        for f in ("connected_to",):
+            named = []
+            for bssid in info.get(f) or []:
+                ssid = ""
+                try:
+                    ap = json.loads(self._kpost(f"/devices/by-mac/{bssid}/devices.json",
+                                                {"fields": [["kismet.device.base.commonname", "name"]]}, 4) or "[]")
+                    ssid = next((a.get("name") for a in ap if isinstance(a, dict) and a.get("name") != bssid), "") or ""
+                except Exception:
+                    pass
+                named.append({"mac": bssid, "name": ssid})
+            if named:
+                info[f] = named
+        info["records"] = len(rows)
+        info["other_types"] = sorted({x.get("type") or "" for x in rows[1:]} - {"", info["type"]})
+        return {"ok": True, "source": "kismet", "info": info}
 
     def signals(self):
         with self._lock:
