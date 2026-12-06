@@ -668,6 +668,18 @@
   .selbar .sn{font-weight:700;margin-right:4px}
   .selbar .msg{color:var(--dim);font-size:11.5px;margin-left:auto}
   .selbar .msg.err{color:var(--bad)}
+
+  /* Small screens (uConsole 1280x720 at ~5"): the pop-up lists / details use
+     fixed 11-14px type that's hard to read there, so scale the whole dialog --
+     text, tables, buttons -- with CSS zoom. Inside a zoomed box vw/dvh grow by
+     the zoom too, so the size limits are divided by it to still fit the screen. */
+  @media (max-height:800px){
+    dialog.btdlg, dialog.gpsdlg, dialog.netdlg{--dz:1.45; zoom:var(--dz)}
+    dialog.btdlg, dialog.netdlg{width:calc((100vw - 16px) / var(--dz));
+                                height:calc((100dvh - 16px) / var(--dz))}
+    dialog.gpsdlg{width:calc((100vw - 16px) / var(--dz));
+                  max-height:calc((100dvh - 16px) / var(--dz))}
+  }
 </style>
 </head>
 <body>

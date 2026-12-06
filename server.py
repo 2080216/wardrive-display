@@ -1658,7 +1658,9 @@ class Handler(BaseHTTPRequestHandler):
         """Serve bundled libraries (the map code) so the map works offline, and
         the app-window manifest + icon under /app/."""
         rel = self.path.split("?", 1)[0].lstrip("/")
-        root = os.path.join(HERE, rel.split("/", 1)[0])
+        # realpath on both sides: a symlinked install (HERE via a link) must
+        # still match the resolved file path below
+        root = os.path.realpath(os.path.join(HERE, rel.split("/", 1)[0]))
         full = os.path.realpath(os.path.join(HERE, rel))
         ctype = self.VENDOR_TYPES.get(os.path.splitext(full)[1])
         if not full.startswith(root + os.sep) or not ctype or not os.path.isfile(full):
