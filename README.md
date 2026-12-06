@@ -152,6 +152,22 @@ attaches the adapters, starts the display, opens the dashboard in your
 Windows browser, and runs Kismet. The capture adapters need a WSL kernel that
 includes their drivers; the stock Microsoft kernel has no USB WiFi drivers.
 
+## ClockworkPi uConsole and other small screens
+
+The dashboard runs on a uConsole (CM5, 5" 1280×720 screen). Two things make
+it work well there:
+
+- **Bigger pop-ups.** On screens 800 px tall or less, the WiFi / Bluetooth
+  lists, the GPS details and the network detail window are scaled up 1.45×
+  (CSS `zoom`, so text, tables and buttons grow together and still fit the
+  screen). Larger screens are unchanged. To adjust, change `--dz` in the
+  `@media (max-height:800px)` block at the end of the main `<style>` in
+  `index.html`.
+- **Symlinked installs.** The launcher scripts expect the repo at
+  `~/Projects/wardrive-display`; if you keep it elsewhere and symlink that
+  path to it, the bundled map library and app icon are still served (the
+  route map used to fail with "map library missing from vendor/leaflet").
+
 ## Running Kismet as your user (recommended)
 
 Running Kismet un-privileged means its logs are owned by you (deletable) and
