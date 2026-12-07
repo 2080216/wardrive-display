@@ -71,6 +71,8 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `lora.py` | LoRa/mesh nodes pulled from a Cardputer Quartermaster `lora_bridge`. |
 | `devid.py` | Fing-style product/category guess per device (Apple Continuity, names/SSIDs, BLE service + company IDs from the bundled Bluetooth SIG lists in `data/`, MAC maker, randomized MAC). Used by `server.py` (`_add_product` → `prod*` fields) and `foxhunt.py`. |
 | `foxhunt.py` | Foxhunt window (`foxhunt.html`, `/api/foxhunt/*`): signal list strongest-first + camera/phone/drone tags on top of `watchlist`, RSSI distance, GPS signal-gradient direction, receive-only Meshtastic local-API client (hand-decoded protobufs). Own thread; queries only while the page is open. `/api/foxhunt/info` is the device-lookup panel (one Kismet by-mac query, decoded). `foxhunt.html?track=<MAC>` opens with that device hunted/looked up. |
+| `radios.py` | Non-Kismet radios on the Adapters strip: receive-only LoRa mesh scan (foxhunt `MeshLink` via mesh-autoswitch `tcp:127.0.0.1:4404` → feeds the LoRa list/map) and ADS-B (`sudo -n systemctl start/stop readsb`, reads `aircraft.json` → `/api/adsb`, map). Cards named `lora` / `adsb`, `extra: true`; state in git-ignored `radios.json`. |
+| `aircraftdb.py` | Offline ICAO-hex lookup (registration, type, operator from callsign, country, military) from tar1090's gzipped JSON db + plain-language readsb codes. Used by `radios.py` for the list and `/api/adsb/info?hex=` (aircraft detail window). |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
 | `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |
 | `bin/kismet-supervise.py` | Supervises Kismet: picks adapters each (re)start, hot-adds, quarantines crash-culprit adapters (Kismet 2026.10 segfaults on helper death). |
@@ -109,7 +111,7 @@ and at session end the supervisor combines the drive's split logs with
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
   `state.json`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
   `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
-  `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
+  `radios.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
   result; `server.py` reads it to show restarts and data gaps).
 
 ## Git

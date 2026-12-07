@@ -231,6 +231,21 @@
   #loraPill.show{display:inline-flex}
   #loraPill:hover{border-color:var(--wardrift)}
   #loraPill.off{opacity:.55}
+  #adsbPill{display:none;align-items:center;gap:5px;color:var(--gps);font-weight:800;
+    border-color:color-mix(in srgb,var(--gps) 45%,var(--edge))}
+  #adsbPill.show{display:inline-flex}
+  #adsbPill:hover{border-color:var(--gps)}
+  dialog.btdlg.adsb,dialog.btdlg.acdlg{--accent:var(--gps)}
+  .acbadges{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .acbadges span{border:1px solid var(--edge);border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700}
+  .acbadges .live{color:var(--miles);border-color:color-mix(in srgb,var(--miles) 50%,transparent)}
+  .acbadges .stale{color:var(--dim)}
+  .acbadges .mil,.acbadges .emerg{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
+  .acbadges .flag{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 50%,transparent)}
+  #acMap{height:240px;border-radius:10px;border:1px solid var(--edge);margin-bottom:8px;background:#111}
+  .acraw{font:11px/1.4 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;
+         background:var(--panel2);border:1px solid var(--edge);border-radius:10px;padding:8px 10px;max-height:300px;overflow:auto}
+  .kbadge.air{background:color-mix(in srgb,var(--gps) 18%,transparent);color:var(--gps)}
 
   /* GPS details window */
   dialog.gpsdlg{width:min(1000px,calc(100vw - 32px));max-height:calc(100dvh - 32px);padding:0;overflow:auto;--accent:var(--gps)}
@@ -340,7 +355,7 @@
       background:linear-gradient(180deg,rgba(42,42,46,.62),rgba(26,26,29,.62));
       -webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);
       border:1px solid rgba(255,255,255,.07);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
-  .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.other{--accent:var(--dim)}
+  .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.lora{--accent:var(--wardrift)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0;flex:1}
   .ad .aname{color:var(--dim);font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
   .ad .aname .k{color:var(--accent);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
@@ -699,6 +714,7 @@
       <button id="dronePill" class="ctl" title="Drones / Remote ID broadcasts nearby — click to view">🛸 <span id="droneCount">0</span></button>
       <button id="threatPill" class="ctl" title="Wireless attacks detected — click to view">🛡️ <span id="threatCount">0</span></button>
       <button id="loraPill" class="ctl" title="LoRa / mesh nodes from the Cardputer bridge">📡 <span id="loraCount">0</span> LoRa</button>
+      <button id="adsbPill" class="ctl" title="Aircraft heard on ADS-B (1090 MHz) — click to view">✈ <span id="adsbCount">0</span></button>
       <button id="wlBtn" class="ctl" title="Whitelisted (ignored) and muted devices">🛡 Whitelist</button>
       <button id="foxBtn" class="ctl" title="Foxhunt: list signals strongest-first and track one down with GPS (opens a window)">🦊 Foxhunt</button>
     </div>
@@ -812,6 +828,8 @@
         <button class="lchip" id="lyFollow" aria-pressed="true">Follow me</button>
         <button class="lchip" id="lyWifi" aria-pressed="true" style="--lc:var(--wifi)"><span class="sw"></span>WiFi</button>
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
+        <button class="lchip" id="lyLora" aria-pressed="true" style="--lc:var(--wardrift)" title="Mesh nodes that report their position"><span class="sw"></span>LoRa</button>
+        <button class="lchip" id="lyAir" aria-pressed="true" style="--lc:var(--gps)" title="Aircraft from ADS-B"><span class="sw"></span>Aircraft</button>
         <button class="lchip" id="lyHeat" aria-pressed="false" style="--lc:#ff4d4d" title="Heatmap of where signals were strongest (blue = weak, red = strong)"><span class="sw heatsw"></span>Signal heat</button>
         <button class="lchip" id="lyFit">Fit route</button>
         <button class="lchip" id="lyFpLatest" aria-pressed="true" hidden style="--lc:#ffce54" title="Footprint from the drive in progress (~/WARDRIVES)"></button>
@@ -880,6 +898,13 @@
     </div>
     <div class="netbody" id="netBody" role="tabpanel"></div>
     <div class="netfoot" id="netFoot">Listening only — nothing is sent to this network.</div>
+  </dialog>
+  <dialog class="btdlg acdlg" id="acDlg" aria-labelledby="acTitle">
+    <div class="bthead"><div class="row1"><h2 id="acTitle">AIRCRAFT</h2>
+      <span class="cnt" id="acSub"></span>
+      <button class="xbtn" id="acClose" aria-label="Close">×</button></div></div>
+    <div class="netbody" id="acBody"></div>
+    <div class="btfoot">Live from your ADS-B receiver (refreshes every 2 s). Registration, type, operator and country come from the offline tar1090 database on this machine; the links go online.</div>
   </dialog>
   <dialog class="btdlg threatdlg" id="threatDlg" aria-labelledby="threatTitle">
     <div class="bthead"><div class="row1"><h2 id="threatTitle">WIRELESS THREATS</h2>
@@ -1147,6 +1172,7 @@ async function tick(){
     updateDrones(s.drones);
     updateThreats(s.threats);
     updateLora(s.lora);
+    updateAdsb(s.radios);
     $("total").textContent = fmt((s.wifi||0)+(s.bluetooth||0)+(s.other||0));
 
     const tile = $("gpsTile"), pill = $("gpsPill");
@@ -1348,6 +1374,28 @@ KINDS.lora = {
     <td class="nc hide-sm">${fmt(d.heard)}</td>
     <td class="nc">${since(d.last, now)}</td>`,
 };
+KINDS.adsb = {
+  title: "AIRCRAFT (ADS-B)", url: "/api/adsb", noun: "aircraft",
+  search: "Search flight, registration, type, operator, hex or squawk…",
+  match: (d, q) => [d.name, d.mac, d.squawk, d.reg, d.actype, d.acname, d.operator].some(x => (x || "").toLowerCase().includes(q)),
+  filters: [["all","All"],["located","On map"],["now","Heard now"],["mil","Military"],["emerg","Emergency squawk"]],
+  filter: (d, f) => f === "located" ? d.lat != null : f === "mil" ? d.military : f === "emerg" ? ["7500","7600","7700"].includes(d.squawk) : true,
+  sorts: [["last","Last heard"],["signal","Signal"],["alt","Altitude"],["name","Flight"],["heard","Messages"]],
+  cmp: Object.assign({}, common, {
+    alt:(a,b) => (typeof b.alt === "number" ? b.alt : -1) - (typeof a.alt === "number" ? a.alt : -1),
+    heard:(a,b) => b.heard - a.heard,
+  }),
+  head: `<th>Flight</th><th class="nc">Altitude</th><th class="nc hide-sm">Speed</th><th class="nc hide-sm">Squawk</th>
+         <th class="nc">Signal</th><th class="nc hide-sm">Msgs</th><th class="nc">Last heard</th>`,
+  row: (d, now) => `
+    <td><span class="dn${d.name || d.reg ? "" : " anon"}">${esc(d.name || d.reg || d.mac)}</span>${d.military ? ' <span class="kbadge air">MIL</span>' : ""}<span class="mac">${esc(d.mac)}${d.reg && d.name ? " · " + esc(d.reg) : ""}${d.actype ? " · " + esc(d.actype) : ""}${d.operator ? " · " + esc(d.operator) : ""}${d.lat != null ? " · on map" : ""}</span></td>
+    <td class="nc">${d.alt == null ? '<span class="dim">—</span>' : d.alt === "ground" ? "ground" : fmt(d.alt) + " ft"}</td>
+    <td class="nc hide-sm">${d.speed != null ? d.speed + " kt" : '<span class="dim">—</span>'}${d.track != null ? `<span class="xtra">${d.track}°</span>` : ""}</td>
+    <td class="nc hide-sm">${d.squawk ? `<span class="${["7500","7600","7700"].includes(d.squawk) ? "kbadge air" : ""}">${esc(d.squawk)}</span>` : '<span class="dim">—</span>'}</td>
+    <td class="nc"><span class="sigc">${d.signal != null ? d.signal + " dBFS" : '<span class="dim">—</span>'}</span></td>
+    <td class="nc hide-sm">${fmt(d.heard)}</td>
+    <td class="nc">${since(d.last, now)}</td>`,
+};
 const DEV = {kind:null, devices:[], now:0, filter:"all", timer:null, online:true, sel:new Map(), msg:"", err:false, pin:null};
 const devSelectable = () => DEV.kind === "wifi" || DEV.kind === "bt" || DEV.kind === "all";
 const devFilterHit = (K, d, f, now) => f === "all" ? true : f === "now" ? now - d.last <= 30
@@ -1379,9 +1427,10 @@ function renderDev(){
       const pick = DEV.kind === "wifi" || (DEV.kind === "all" && d.kind === "wifi");
       const on = selOk && DEV.sel.has(d.mac);
       const pi = pinned.indexOf(d);
-      const cls = [now - d.last <= 30 ? "fresh" : "", pick ? "pick" : (selOk ? "selrow" : ""), on ? "sel" : "",
+      const cls = [now - d.last <= 30 ? "fresh" : "", pick || DEV.kind === "adsb" ? "pick" : (selOk ? "selrow" : ""), on ? "sel" : "",
                    pi >= 0 ? "pinned" : "", pi >= 0 && pi === pinned.length - 1 ? "lastpin" : ""].filter(Boolean).join(" ");
-      const attrs = pick ? ` tabindex="0" data-mac="${esc(d.mac)}" title="Open monitor and tools"`
+      const attrs = DEV.kind === "adsb" ? ` tabindex="0" data-hex="${esc(d.mac)}" title="Show everything known about this aircraft"`
+                  : pick ? ` tabindex="0" data-mac="${esc(d.mac)}" title="Open monitor and tools"`
                   : selOk ? ` data-sel="${esc(d.mac)}" title="Click to select"` : "";
       const box = selOk ? `<td class="selc" data-sel="${esc(d.mac)}"><input type="checkbox" tabindex="-1" aria-label="Select ${esc(d.mac)}"${on ? " checked" : ""}></td>` : "";
       let cells = K.row(d, now);
@@ -1406,6 +1455,7 @@ function openDev(kind){
   devDlg.classList.toggle("wifi", kind === "wifi");
   devDlg.classList.toggle("all", kind === "all");
   devDlg.classList.toggle("lora", kind === "lora");
+  devDlg.classList.toggle("adsb", kind === "adsb");
   $("devTitle").textContent = K.title;
   $("devCount").textContent = "";
   $("devSearch").value = ""; $("devSearch").placeholder = K.search;
@@ -1808,11 +1858,14 @@ $("devBody").addEventListener("click", ev => {
   if(fb){ openFootprint(fb.dataset.foot, fb.dataset.name); return; }
   const sel = ev.target.closest("[data-sel]");
   if(sel){ devToggle(sel.dataset.sel); return; }
+  const ac = ev.target.closest("tr.pick[data-hex]"); if(ac){ openAircraft(ac.dataset.hex); return; }
   const row = ev.target.closest("tr.pick[data-mac]"); if(row) openNet(row.dataset.mac);
 });
 $("devBody").addEventListener("keydown", ev => {
   const row = ev.target.closest && ev.target.closest("tr.pick[data-mac]");
   if(row && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); openNet(row.dataset.mac); }
+  const ac = ev.target.closest && ev.target.closest("tr.pick[data-hex]");
+  if(ac && (ev.key === "Enter" || ev.key === " ")){ ev.preventDefault(); openAircraft(ac.dataset.hex); }
 });
 
 // --- Authorized engagement (deauth to force a reconnect + capture, gated) ---
@@ -1925,6 +1978,8 @@ function initMap(){
   MAP.gapLayer = L.layerGroup().addTo(MAP.map);
   MAP.wifi = L.layerGroup().addTo(MAP.map);
   MAP.bt = L.layerGroup();
+  MAP.lora = L.layerGroup().addTo(MAP.map);
+  MAP.air = L.layerGroup().addTo(MAP.map);
   // Signal heatmap: weak (blue) -> strong (red). Points fed from located devices.
   MAP.heat = L.heatLayer([], {radius:24, blur:18, maxZoom:17, minOpacity:.25,
     gradient:{0.0:"#2b4cff", 0.35:"#19d3e6", 0.55:"#49e07a", 0.75:"#ffd23f", 1.0:"#ff4d4d"}});
@@ -1999,7 +2054,24 @@ async function loadMapDevices(){
     L.circleMarker([d.lat, d.lon], {radius:3.5, weight:1, color:"#000", fillColor:getComputedStyle(document.documentElement).getPropertyValue("--bt").trim(), fillOpacity:.9})
       .bindPopup(pop(d, `<br>${esc(d.type)}`)).addTo(MAP.bt);
   }
-  $("mapCounts").innerHTML = `<b>${fmt((j.wifi||[]).length)}</b> WiFi · <b>${fmt((j.bt||[]).length)}</b> BT located`;
+  MAP.lora.clearLayers();
+  for(const d of j.lora || []){
+    L.circleMarker([d.lat, d.lon], {radius:5, weight:2, color:"#000", fillColor:getComputedStyle(document.documentElement).getPropertyValue("--wardrift").trim(), fillOpacity:.95})
+      .bindPopup(`<b>📡 ${esc(d.name || d.mac)}</b><br><span style="font-family:monospace">${esc(d.mac)}</span>` +
+        `${d.short ? " · " + esc(d.short) : ""}<br>${d.signal != null ? d.signal + " dBm · " : ""}${d.hops != null ? d.hops + " hops · " : ""}heard ${since(d.last, Math.floor(Date.now()/1000))}`)
+      .addTo(MAP.lora);
+  }
+  MAP.air.clearLayers();
+  for(const a of j.air || []){
+    const icon = L.divIcon({className:"", iconSize:[22,22], iconAnchor:[11,11],
+      html:`<div style="font-size:18px;line-height:22px;text-align:center;color:#ffce54;text-shadow:0 0 3px #000,0 0 2px #000;transform:rotate(${(a.track ?? 45) - 45}deg)">✈</div>`});
+    L.marker([a.lat, a.lon], {icon})
+      .bindPopup(`<b>✈ ${esc(a.name || a.mac)}</b><br><span style="font-family:monospace">${esc(a.mac)}</span>${a.squawk ? " · squawk " + esc(a.squawk) : ""}` +
+        `<br>${a.alt != null ? (a.alt === "ground" ? "on ground" : fmt(a.alt) + " ft") : "alt ?"}${a.speed != null ? " · " + a.speed + " kt" : ""}${a.track != null ? " · " + a.track + "°" : ""}`)
+      .addTo(MAP.air);
+  }
+  $("mapCounts").innerHTML = `<b>${fmt((j.wifi||[]).length)}</b> WiFi · <b>${fmt((j.bt||[]).length)}</b> BT located` +
+    ((j.lora||[]).length ? ` · <b>${fmt(j.lora.length)}</b> LoRa` : "") + ((j.air||[]).length ? ` · <b>${fmt(j.air.length)}</b> ✈` : "");
   MAP.lastDevices = j;
   buildHeat(j);
 }
@@ -2060,7 +2132,7 @@ $("lyFit").onclick = () => {
   setFollow(false);
   MAP.map.fitBounds(L.latLngBounds(real), {padding:[30,30], maxZoom:16});
 };
-for(const [btn, key] of [["lyWifi","wifi"],["lyBt","bt"]]){
+for(const [btn, key] of [["lyWifi","wifi"],["lyBt","bt"],["lyLora","lora"],["lyAir","air"]]){
   $(btn).onclick = () => {
     if(!MAP.map) return;
     const on = !MAP.map.hasLayer(MAP[key]);
@@ -2246,12 +2318,13 @@ async function loadRankings(){
   }catch(e){ /* display server down; tick() reports it */ }
 }
 // --- Adapters -----------------------------------------------------------------
-const KIND = {wifi:"WiFi", bluetooth:"BT", sdr:"SDR", other:"Other"};
+const KIND = {wifi:"WiFi", bluetooth:"BT", sdr:"SDR", lora:"LoRa", other:"Other"};
 const busyAd = new Set();
 let adMsg = "";
 function qLeft(sec){ return sec >= 60 ? `${Math.ceil(sec / 60)}m` : `${sec}s`; }
 function adStatus(a){
   if(busyAd.has(a.name)) return ["", "working…"];
+  if(a.extra) return [a.stat_cls || "", a.stat || (a.active ? "on" : "off")];  // LoRa mesh / ADS-B (radios.py)
   if(a.quarantine && !a.active) return ["warn", `sat out after crash · back in ${qLeft(a.quarantine.left)}`];
   if(a.active && a.error) return ["bad", "error: " + a.error];
   if(a.active && a.paused) return ["warn", "paused"];
@@ -2278,8 +2351,10 @@ async function loadAdapters(){
   const cards = list.map(a => {
     const [cls, text] = adStatus(a);
     const on = a.active && !a.error;
-    const dot = a.active ? (a.error ? "bad" : a.running ? "on" : "") : "";
-    const tip = a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
+    const dot = a.extra ? (a.active ? (a.stat_cls === "bad" ? "bad" : a.running ? "on" : "") : "")
+              : a.active ? (a.error ? "bad" : a.running ? "on" : "") : "";
+    const tip = a.extra ? (on ? `Stop the ${a.label} scan` : `Start the ${a.label} scan`)
+              : a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
                              : "Start Kismet to activate adapters";
     const q = a.quarantine;
     const qtip = q ? `Kismet crashed after this adapter's capture failed${q.why ? ` (${q.why})` : ""}. ` +
@@ -2289,7 +2364,7 @@ async function loadAdapters(){
     return `<div class="ad ${esc(a.kind)}${q ? " quar" : ""}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
       <span class="sdot ${dot}"></span>
       <div class="ainfo">
-        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${a.kind==="sdr"&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
+        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${(a.kind==="sdr"||a.kind==="lora")&&a.label&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
         <div class="astat ${cls}" title="${esc(cls === "on" ? "capturing · " + text : text)}">${esc(text)}</div>
         ${sigLine(a)}
       </div>
@@ -3195,11 +3270,215 @@ function updateLora(l){
   if(l.configured){
     $("loraCount").textContent = l.count || 0;
     pill.classList.toggle("off", !l.online);
-    pill.title = l.online ? `LoRa bridge online — ${l.count || 0} mesh nodes (click to view)`
+    pill.title = l.local ? `LoRa mesh scan on — ${l.count || 0} mesh nodes (click to view)`
+               : l.online ? `LoRa bridge online — ${l.count || 0} mesh nodes (click to view)`
                           : "LoRa bridge set but not reachable";
   }
 }
 if($("loraPill")) $("loraPill").onclick = () => openDev("lora");
+function updateAdsb(r){
+  const pill = $("adsbPill"); if(!pill) return;
+  r = r || {};
+  pill.classList.toggle("show", !!r.adsb);
+  $("adsbCount").textContent = r.aircraft || 0;
+  pill.title = `ADS-B on — ${r.aircraft || 0} aircraft, ${r.aircraft_located || 0} with a position (click to view)`;
+}
+$("adsbPill").onclick = () => openDev("adsb");
+
+// --- One aircraft: everything readsb + the offline tar1090 database know ---
+const acDlg = $("acDlg");
+const AC = {hex:null, timer:null, map:null, layer:null, fitted:false};
+const nn = v => v !== null && v !== undefined && v !== "";
+const flagEmoji = cc => cc && cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) + " " : "";
+function acFact(k, v, small){
+  if(!nn(v)) return "";
+  return `<div class="fact"><div class="k">${esc(k)}</div><div class="v">${esc(String(v))}${small ? ` <small>${esc(small)}</small>` : ""}</div></div>`;
+}
+function acSection(title, facts){
+  const f = facts.filter(Boolean).join("");
+  return f ? `<section><h3>${esc(title)}</h3><div class="facts">${f}</div></section>` : "";
+}
+const acFt = v => typeof v === "number" ? fmt(Math.round(v)) + " ft" : (v ?? null);
+const acFpm = v => typeof v === "number" ? (v > 0 ? "+" : "") + fmt(Math.round(v)) + " ft/min" : null;
+const acDeg = v => typeof v === "number" ? Math.round(v) + "°" : null;
+const compass = d => typeof d === "number" ? ["N","NNE","NE","ENE","E","ESE","SE","SSE","S","SSW","SW","WSW","W","WNW","NW","NNW"][Math.round(d / 22.5) % 16] : "";
+function acRender(j){
+  const a = j.raw || {}, db = j.db || {}, ex = j.explain || {}, now = j.now;
+  const cs = (a.flight || "").trim();
+  $("acTitle").textContent = `✈ ${cs || db.registration || j.hex}`;
+  $("acSub").textContent = [db.registration && cs ? db.registration : "", db.type_name || db.type_desc || db.type,
+                            db.operator || db.owner].filter(Boolean).join(" · ");
+  const emerg = (a.emergency && a.emergency !== "none") ? ex.emergency
+              : ["7500","7600","7700"].includes(a.squawk) ? ex.squawk : "";
+  const badges = [
+    j.live ? `<span class="live">● LIVE · heard ${since(j.last, now)}</span>` : `<span class="stale">last heard ${since(j.last, now)}</span>`,
+    db.military ? `<span class="mil">MILITARY</span>` : "",
+    emerg ? `<span class="emerg">⚠ ${esc(String(emerg).toUpperCase())}</span>` : "",
+    db.interesting ? `<span class="flag">Interesting</span>` : "",
+    db.pia ? `<span class="flag">PIA (privacy address)</span>` : "",
+    db.ladd ? `<span class="flag">LADD (limited display)</span>` : "",
+    a.mlat && a.mlat.length ? `<span class="flag">MLAT position</span>` : "",
+    a.tisb && a.tisb.length ? `<span class="flag">TIS-B</span>` : "",
+    a.alert ? `<span class="emerg">Alert bit set</span>` : "",
+    a.spi ? `<span class="flag">IDENT (SPI)</span>` : "",
+  ].join("");
+  const hasPos = a.lat != null;
+  const dist = typeof a.r_dst === "number" ? `${a.r_dst.toFixed(1)} nm` : null;
+  const distSmall = typeof a.r_dst === "number"
+    ? `${(a.r_dst * 1.15078).toFixed(1)} mi · ${(a.r_dst * 1.852).toFixed(1)} km${typeof a.r_dir === "number" ? " · toward " + Math.round(a.r_dir) + "° " + compass(a.r_dir) : ""}` : "";
+  const c = j.closest;
+  const reg = db.registration || "";
+  const links = [
+    `<a href="https://globe.adsbexchange.com/?icao=${encodeURIComponent(j.hex.toLowerCase())}" target="_blank" rel="noopener">ADS-B Exchange ↗</a>`,
+    cs ? `<a href="https://flightaware.com/live/flight/${encodeURIComponent(cs)}" target="_blank" rel="noopener">FlightAware ${esc(cs)} ↗</a>` : "",
+    reg ? `<a href="https://www.flightradar24.com/data/aircraft/${encodeURIComponent(reg.toLowerCase())}" target="_blank" rel="noopener">Flightradar24 ↗</a>` : "",
+    /^N[0-9A-Z]+$/.test(reg) ? `<a href="https://registry.faa.gov/AircraftInquiry/Search/NNumberResult?nNumberTxt=${encodeURIComponent(reg)}" target="_blank" rel="noopener">FAA registry ↗</a>` : "",
+    reg ? `<a href="https://www.jetphotos.com/registration/${encodeURIComponent(reg)}" target="_blank" rel="noopener">Photos ↗</a>` : "",
+  ].join("");
+  const wind = nn(a.wd) && nn(a.ws) ? `${Math.round(a.wd)}° ${compass(a.wd)} at ${Math.round(a.ws)} kt` : null;
+  const ver = nn(a.version) ? "DO-260" + ({0:"", 1:"A", 2:"B"}[a.version] ?? "") + ` (v${a.version})` : null;
+  if(!$("acInfo")) $("acBody").innerHTML = `<div class="acbadges" id="acBadges"></div><div id="acMap" hidden></div><div id="acInfo"></div>`;
+  $("acBadges").innerHTML = badges;
+  $("acMap").hidden = !(hasPos || (j.trail || []).length);
+  $("acInfo").innerHTML =
+    `<div class="nacts" style="margin-bottom:14px">${hasPos ? `<button class="ctl" id="acOnMap">Show on route map</button>` : ""}${links}</div>` +
+    acSection("Identity", [
+      acFact("ICAO address (hex)", j.hex),
+      acFact("Callsign / flight", cs || null, (j.callsigns || []).filter(x => x !== cs).length ? "also " + j.callsigns.filter(x => x !== cs).join(", ") : ""),
+      acFact("Registration", reg),
+      acFact("Aircraft type", db.type_name || db.type_desc || null, db.type),
+      acFact("Model (registry)", db.type_desc && db.type_desc !== db.type_name ? db.type_desc : null),
+      acFact("Airframe", db.airframe),
+      acFact("Wake category", db.wake),
+      acFact("Operator (from callsign)", db.operator, [db.radio_callsign ? `radio “${db.radio_callsign}”` : "", db.operator_country].filter(Boolean).join(" · ")),
+      acFact("Owner", db.owner),
+      acFact("Year built", db.year),
+      acFact("Country of registration", db.country ? flagEmoji(db.country_code) + db.country : null, "from the ICAO address"),
+      acFact("Emitter category", a.category || null, ex.category),
+      acFact("Squawk", a.squawk, ex.squawk),
+      acFact("Emergency status", a.emergency && a.emergency !== "none" ? ex.emergency : null),
+      acFact("Data source", ex.source),
+      acFact("ADS-B version", ver),
+      acFact("Aircraft database", db.db === false ? "not installed (install tar1090)" : null),
+    ]) +
+    acSection("Position & movement", [
+      acFact("Position", hasPos ? `${a.lat.toFixed(5)}, ${a.lon.toFixed(5)}` : null, nn(a.seen_pos) ? `${a.seen_pos.toFixed(1)} s old` : ""),
+      acFact("Distance from you", dist, distSmall),
+      acFact("Altitude (barometric)", a.alt_baro === "ground" ? "on the ground" : acFt(a.alt_baro)),
+      acFact("Altitude (GPS)", acFt(a.alt_geom)),
+      acFact("Vertical rate", acFpm(nn(a.baro_rate) ? a.baro_rate : a.geom_rate), nn(a.baro_rate) ? "barometric" : nn(a.geom_rate) ? "GPS" : ""),
+      acFact("Ground speed", nn(a.gs) ? Math.round(a.gs) + " kt" : null, nn(a.gs) ? Math.round(a.gs * 1.15078) + " mph" : ""),
+      acFact("Indicated airspeed", nn(a.ias) ? a.ias + " kt" : null),
+      acFact("True airspeed", nn(a.tas) ? a.tas + " kt" : null),
+      acFact("Mach", nn(a.mach) ? a.mach.toFixed(3) : null),
+      acFact("Track (over ground)", acDeg(a.track), compass(a.track)),
+      acFact("Heading (magnetic)", acDeg(a.mag_heading)),
+      acFact("Heading (true)", acDeg(a.true_heading)),
+      acFact("Turn rate", nn(a.track_rate) ? a.track_rate.toFixed(2) + " °/s" : null),
+      acFact("Bank / roll", nn(a.roll) ? a.roll.toFixed(1) + "°" : null),
+    ]) +
+    acSection("Autopilot / flight deck", [
+      acFact("Selected altitude", acFt(a.nav_altitude_mcp), nn(a.nav_altitude_mcp) ? "MCP/FCU" : ""),
+      acFact("FMS altitude", acFt(a.nav_altitude_fms)),
+      acFact("Selected heading", acDeg(a.nav_heading)),
+      acFact("Altimeter setting (QNH)", nn(a.nav_qnh) ? a.nav_qnh.toFixed(1) + " hPa" : null, nn(a.nav_qnh) ? (a.nav_qnh * 0.02953).toFixed(2) + " inHg" : ""),
+      acFact("Active modes", ex.nav_modes),
+    ]) +
+    acSection("Weather at the aircraft", [
+      acFact("Wind", wind),
+      acFact("Outside air temp", nn(a.oat) ? a.oat + " °C" : null),
+      acFact("Total air temp", nn(a.tat) ? a.tat + " °C" : null),
+    ]) +
+    acSection("Signal & accuracy", [
+      acFact("Signal", nn(a.rssi) ? a.rssi + " dBFS" : null),
+      acFact("Messages received", nn(a.messages) ? fmt(a.messages) : null),
+      acFact("Last message", nn(a.seen) ? a.seen.toFixed(1) + " s ago" : null),
+      acFact("Position integrity (NIC)", a.nic, nn(a.rc) ? `containment ${fmt(a.rc)} m` : ""),
+      acFact("Position accuracy (NACp)", a.nac_p), acFact("Velocity accuracy (NACv)", a.nac_v),
+      acFact("Source integrity (SIL)", a.sil, a.sil_type || ""), acFact("Geometric accuracy (GVA)", a.gva),
+      acFact("Design assurance (SDA)", a.sda), acFact("Baro integrity (NICbaro)", a.nic_baro),
+    ]) +
+    acSection("This session", [
+      acFact("First heard", j.first ? since(j.first, now) : null), acFact("Last heard", j.last ? since(j.last, now) : null),
+      acFact("Highest seen", acFt(j.max_alt)), acFact("Lowest seen", acFt(j.min_alt)),
+      acFact("Closest approach", c ? c.nm + " nm" : null,
+             c ? `${(c.nm * 1.15078).toFixed(1)} mi${nn(c.dir) ? " · " + compass(c.dir) : ""}${nn(c.alt) ? " · at " + acFt(c.alt) : ""} · ${since(c.t, now)}` : ""),
+      acFact("Positions logged", (j.trail || []).length ? fmt(j.trail.length) : null),
+    ]) +
+    `<section><details><summary class="dim" style="cursor:pointer">All raw fields from readsb</summary>
+      <div class="acraw">${esc(JSON.stringify(a, null, 1))}</div></details></section>`;
+  if($("acOnMap")) $("acOnMap").onclick = () => { acDlg.close(); showOnMap([a.lat, a.lon], `✈ ${cs || reg || j.hex}`); };
+  acDrawMap(j);
+}
+async function acDrawMap(j){
+  const el = $("acMap");
+  if(!el || el.hidden) return;
+  try{ await loadLeaflet(); }catch(e){ return; }
+  if(!el.isConnected) return;
+  if(!AC.map){
+    AC.map = L.map(el, {zoomControl:true, attributionControl:false});
+    L.tileLayer("/tiles/{z}/{x}/{y}.png", {maxZoom:19}).addTo(AC.map);
+    AC.layer = L.layerGroup().addTo(AC.map);
+    AC.fitted = false;
+  }
+  AC.layer.clearLayers();
+  const pts = (j.trail || []).map(p => [p[0], p[1]]);
+  if(pts.length > 1) L.polyline(pts, {color:"#ffce54", weight:3, opacity:.85}).addTo(AC.layer);
+  const a = j.raw || {};
+  const cur = a.lat != null ? [a.lat, a.lon] : pts[pts.length - 1];
+  if(cur){
+    L.marker(cur, {icon: L.divIcon({className:"", iconSize:[26,26], iconAnchor:[13,13],
+      html:`<div style="font-size:22px;line-height:26px;text-align:center;color:#ffce54;text-shadow:0 0 3px #000,0 0 2px #000;transform:rotate(${(a.track ?? 45) - 45}deg)">✈</div>`})}).addTo(AC.layer);
+  }
+  if(AC.me) L.circleMarker(AC.me, {radius:6, weight:2, color:"#fff", fillColor:"#2fe08a", fillOpacity:1}).bindTooltip("You").addTo(AC.layer);
+  if(!AC.fitted && cur){
+    AC.map.invalidateSize();
+    const b = L.latLngBounds(pts.length ? pts : [cur]); b.extend(cur);
+    if(AC.me) b.extend(AC.me);
+    AC.map.fitBounds(b, {padding:[25,25], maxZoom:11, animate:false});
+    AC.fitted = true;
+  }
+}
+async function acLoad(){
+  if(!AC.hex || !acDlg.open) return;
+  let j;
+  try{
+    const r = await fetch("/api/adsb/info?hex=" + encodeURIComponent(AC.hex), {cache:"no-store"});
+    j = await r.json();
+    if(!r.ok){ $("acBody").innerHTML = `<div class="btempty">${esc(j.error || "Not found")}</div>`; return; }
+    if(!AC.me){
+      const g = await (await fetch("/api/gps", {cache:"no-store"})).json().catch(() => null);
+      const k = g && g.kismet;
+      if(k && k.lat && k.lon) AC.me = [k.lat, k.lon];
+    }
+  }catch(e){ return; }
+  if(!AC.hex || !acDlg.open) return;
+  const det = $("acBody").querySelector("details"), open = det && det.open, keep = $("acBody").scrollTop;
+  const rawKeep = det ? det.querySelector(".acraw").scrollTop : 0;
+  acRender(j);
+  if(open){ const d = $("acBody").querySelector("details"); d.open = true; d.querySelector(".acraw").scrollTop = rawKeep; }
+  $("acBody").scrollTop = keep;
+}
+function openAircraft(hex){
+  AC.hex = hex; AC.me = MAP.pos || null;
+  if(AC.map){ AC.map.remove(); AC.map = null; }
+  $("acTitle").textContent = "✈ " + hex; $("acSub").textContent = "";
+  $("acBody").innerHTML = `<div class="btempty">Loading…</div>`;
+  acDlg.showModal();
+  acLoad();
+  clearInterval(AC.timer); AC.timer = setInterval(acLoad, 2000);
+}
+acDlg.addEventListener("close", () => {
+  clearInterval(AC.timer); AC.hex = null;
+  if(AC.map){ AC.map.remove(); AC.map = null; }
+});
+$("acClose").onclick = () => acDlg.close();
+acDlg.addEventListener("click", ev => {
+  if(ev.target !== acDlg) return;
+  const r = acDlg.getBoundingClientRect();
+  if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) acDlg.close();
+});
+
 setInterval(tick, 1000);
 setInterval(loadAdapters, 3000);
 setInterval(loadRankings, 15000);

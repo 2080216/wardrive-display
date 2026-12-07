@@ -528,6 +528,47 @@ the next launch the launcher picks adapters again from what's plugged in. With K
 off, the strip still lists the hardware but the switches are disabled. Like the
 account form, the switches only work from this computer.
 
+### LoRa mesh and ADS-B cards (outside Kismet)
+
+Two more cards appear when the hardware is there, and their switches work with
+or without Kismet. They're handled by `radios.py`, and the on/off choice is
+remembered across restarts (`radios.json`):
+
+- **lora · LoRa · Meshtastic**: a receive-only scan of a local Meshtastic
+  radio's API. Every node it has heard joins the **📡 LoRa** list (name, ID,
+  signal/SNR, hops). Nodes that broadcast a position show as violet dots on the
+  route map (**LoRa** layer). The dashboard only reads the radio's node database
+  and the packets it hears. It never asks the radio to send anything, although
+  `meshtasticd` keeps sending its own periodic node-info as usual. Source:
+  `[radios] lora_source` (`tcp:host:port` or `/dev/ttyACM0`). By default it uses
+  mesh-autoswitch's door on `tcp:127.0.0.1:4404` if present, else `meshtasticd`
+  on 4403 or a USB Meshtastic radio.
+- **adsb · SDR · ADS-B**: starts/stops `readsb` (or `dump1090-fa`) on an RTL-SDR
+  with `sudo -n systemctl` and reads its `aircraft.json`. A yellow **✈** count
+  appears in the header; click it for the aircraft list (flight, altitude, speed,
+  squawk, signal, plus registration / type / operator; filter military or
+  emergency squawks). **Click an aircraft** for everything known about it:
+  registration, type and airframe, operator (from the callsign), country,
+  military/PIA/LADD flags; live position, distance and bearing from you,
+  altitudes, vertical rate, speeds (ground/IAS/TAS/Mach), headings, roll;
+  autopilot selections (altitude, heading, QNH, modes); wind and temperature
+  when the aircraft reports them; signal and accuracy (NIC/NACp/SIL…); this
+  session's first/last heard, highest/lowest, closest approach. There's also a
+  mini-map with its trail, every raw readsb field, and links to ADS-B Exchange,
+  FlightAware, Flightradar24, the FAA registry and photos. The database lookup is
+  offline, from tar1090's database (`aircraftdb.py`; set the folder with
+  `[radios] aircraft_db`). Aircraft with a position show as
+  ✈ icons on the map (**Aircraft** layer). The dashboard's user needs
+  passwordless `sudo systemctl` for the unit. Settings: `[radios] adsb_service`,
+  `adsb_json`. Don't also run a Kismet SDR source on the same dongle.
+
+**uConsole AIO v2:** the SX1262 LoRa radio is shared by Meshtastic, MeshCore and
+Reticulum. `mesh-autoswitch` (a local helper on the uConsole, not part of this
+repo) hands it to `meshtasticd` when the dashboard connects on port 4404. When
+another app (e.g. Mesh-client on MeshCore) takes the radio, the card shows
+*radio in use by another mesh app — waiting* and picks back up once that app is
+idle. The RTL-SDR is the AIO's built-in dongle (its power rail must be on).
+
 ## Automatic cleanup of empty logs
 
 Each launch deletes WiGLE logs **under 500 bytes** from `~/WARDRIVES`

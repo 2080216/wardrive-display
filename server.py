@@ -52,6 +52,7 @@ import rankings
 import tiles
 import foxhunt
 import devid
+import radios
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
@@ -418,10 +419,27 @@ _lora = {"online": False, "nodes": [], "updated": 0}
 _lora_lock = threading.Lock()
 
 
+# The uConsole/AIO LoRa radio and an RTL-SDR ADS-B receiver, switched from the
+# Adapters strip (radios.py). Mesh nodes it hears join the LoRa list.
+RADIOS = radios.Radios(_site_opt)
+
+
+def lora_devices():
+    """Bridge nodes plus the local mesh scanner's, newest first."""
+    with _lora_lock:
+        nodes = list(_lora["nodes"])
+    seen = {d["mac"] for d in nodes}
+    nodes += [d for d in RADIOS.lora_nodes() if d["mac"] not in seen]
+    nodes.sort(key=lambda d: -d["last"])
+    return nodes
+
+
 def lora_summary():
     with _lora_lock:
-        return {"configured": bool(LORA_URL), "online": _lora["online"],
-                "count": len(_lora["nodes"]), "updated": _lora["updated"]}
+        online, updated = _lora["online"], _lora["updated"]
+    local = RADIOS.lora_on()
+    return {"configured": bool(LORA_URL) or local, "online": online or local,
+            "local": local, "count": len(lora_devices()), "updated": updated}
 
 
 def lora_loop():
@@ -1781,8 +1799,12 @@ class Handler(BaseHTTPRequestHandler):
             if body is None:
                 return
             try:
-                ok, msg = adapters.set_active(str(body.get("name") or ""), bool(body.get("on")),
-                                              kismet_get, kismet_post)
+                name = str(body.get("name") or "")
+                if RADIOS.owns(name):
+                    ok, msg = RADIOS.set_active(name, bool(body.get("on")))
+                else:
+                    ok, msg = adapters.set_active(name, bool(body.get("on")),
+                                                  kismet_get, kismet_post)
             except RuntimeError as e:
                 ok, msg = False, str(e)
             except Exception as e:
@@ -1942,6 +1964,7 @@ class Handler(BaseHTTPRequestHandler):
             body["drones"] = drones_summary()
             body["threats"] = threats_summary()
             body["lora"] = lora_summary()
+            body["radios"] = RADIOS.summary()
             body["ap"] = ap_summary()
             body["health"] = kismet_health()
             self._send(200, json.dumps(body))
@@ -1974,7 +1997,10 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/map-devices"):
             with _lock:
                 online = state["online"]
-            self._send(200, json.dumps(map_devices() if online else {"wifi": [], "bt": []}))
+            body = map_devices() if online else {"wifi": [], "bt": []}
+            body["lora"] = [d for d in lora_devices() if d.get("lat") is not None]
+            body["air"] = [a for a in RADIOS.adsb_aircraft() if a.get("lat") is not None]
+            self._send(200, json.dumps(body))
         elif self.path.startswith("/api/all-devices"):
             with _lock:
                 online = state["online"]
@@ -2020,9 +2046,16 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/threats"):
             self._send(200, json.dumps(threats_summary()))
         elif self.path.startswith("/api/lora"):
-            with _lora_lock:
-                self._send(200, json.dumps({"configured": bool(LORA_URL), "online": _lora["online"],
-                                            "now": int(time.time()), "devices": list(_lora["nodes"])}))
+            l = lora_summary()
+            self._send(200, json.dumps({"configured": l["configured"], "online": l["online"],
+                                        "now": int(time.time()), "devices": lora_devices()}))
+        elif self.path.startswith("/api/adsb/info"):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            d = RADIOS.adsb_detail((q.get("hex") or [""])[0])
+            self._send(200 if d else 404, json.dumps(d or {"error": "aircraft not seen this session"}))
+        elif self.path.startswith("/api/adsb"):
+            self._send(200, json.dumps({"online": RADIOS.summary()["adsb"], "now": int(time.time()),
+                                        "devices": RADIOS.adsb_aircraft()}))
         elif self.path.startswith(("/api/wifi/detail", "/api/wifi/live")):
             self._wifi_one()
         elif self.path.startswith("/api/wifi"):
@@ -2043,7 +2076,15 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path.startswith("/api/adapters"):
             with _lock:
                 online = state["online"]
-            self._send(200, json.dumps(adapters.collect(kismet_get, online, kismet_post)))
+            body = adapters.collect(kismet_get, online, kismet_post)
+            extra = RADIOS.rows()
+            if any(r["name"] == "adsb" for r in extra):
+                # the ADS-B card stands for the dongle; drop the bare "detected" placeholder
+                body["adapters"] = [r for r in body["adapters"]
+                                    if not (r["kind"] == "sdr" and re.fullmatch(r"sdr\d+", r["name"])
+                                            and not r["active"])]
+            body["adapters"] += extra
+            self._send(200, json.dumps(body))
         elif self.path.startswith("/api/rankings"):
             self._send(200, json.dumps(RANKINGS.snapshot()))
         elif self.path.startswith("/api/drives"):
@@ -2116,6 +2157,7 @@ def main():
     threading.Thread(target=drone_scan_loop, daemon=True).start()
     threading.Thread(target=threats_loop, daemon=True).start()
     threading.Thread(target=lora_loop, daemon=True).start()
+    threading.Thread(target=RADIOS.restore, daemon=True).start()
     RANKINGS.start()
     FOX.start()
     SKY.start()
