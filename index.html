@@ -850,7 +850,7 @@
         <div class="skyleg"><span><i style="background:var(--miles)"></i>locked</span><span><i style="background:#55555c"></i>seen</span><span>size = signal</span></div></div>
       <div class="gpsinfo" id="gpsInfo"></div>
     </div>
-    <div class="gpsnote" id="gpsNote" hidden></div>
+    <div class="gpsnote" id="gpsDlgNote" hidden></div>
     <div class="gpssats" id="gpsSats"></div>
   </dialog>
 
@@ -2201,15 +2201,17 @@ async function loadGps(){
     gi("Speed", spd != null ? `${spd.toFixed(1)} mph` : "—", t.climb ? `climb ${(t.climb * 196.85).toFixed(0)} ft/min` : "") +
     gi("Heading", head, "") +
     gi("Accuracy", acc != null ? `± ${fmt(Math.round(acc * 3.28084))} ft` : "—", acc != null ? `horizontal, ~95% (${acc.toFixed(1)} m)` : "") +
-    gi("Satellites", j.seen ? `${j.used} / ${j.seen}` : "—", j.seen ? "locked / seen" : "") +
+    gi("Satellites", j.seen ? `${j.used} / ${j.seen}` : j.used_only ? `${j.used_only}` : "—",
+       j.seen ? "locked / seen" : j.used_only ? "locked · no satellite list" : "") +
     gi("HDOP", dop.hdop != null ? dop.hdop.toFixed(2) : "—", dopWord(dop.hdop)) +
     gi("PDOP", dop.pdop != null ? dop.pdop.toFixed(2) : "—", dopWord(dop.pdop)) +
     gi("GPS time", when && !isNaN(when) ? when.toLocaleTimeString() : "—", when && !isNaN(when) ? when.toLocaleDateString() : "") +
     gi("Receiver", dev ? esc(dev.path) : "—", dev ? esc([dev.driver, dev.subtype || dev.subtype1, dev.bps ? dev.bps + " baud" : ""].filter(Boolean).join(" · ")) : "", "wide");
   const note = !j.gpsd ? "gpsd isn't running, so only Kismet's position is shown — no satellite details."
     : !j.receiver ? "No GPS receiver is connected to gpsd. Plug one in and it will appear here."
+    : !j.seen && (j.used_only || mode >= 2) ? NO_SKY_NOTE
     : !j.seen ? "Receiver connected — searching for satellites. This can take a minute or two outside with a clear view of the sky." : "";
-  $("gpsNote").textContent = note; $("gpsNote").hidden = !note;
+  $("gpsDlgNote").textContent = note; $("gpsDlgNote").hidden = !note;
   const sats = j.sats || [];
   $("gpsSats").innerHTML = sats.length ? `<div class="btitle">Satellites (${sats.length})</div>
     <table class="bttable"><thead><tr><th>Satellite</th><th>System</th><th class="nc">Signal</th>
@@ -2231,13 +2233,26 @@ gpsDlg.addEventListener("click", ev => {
   if(ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) gpsDlg.close();
 });
 
+// A fix with no satellite list: the receiver sends positions ($GGA) but no
+// $GSV sky view. On the uConsole AIO v2 (a CASIC clone) this happens when gpsd
+// has switched it to u-blox binary mode.
+const NO_SKY_NOTE = "The receiver has a fix but isn't sending its satellite list ($GSV), so there are no " +
+  "signal levels to show. On a uConsole AIO v2 GPS, run gpsd with -b and switch NMEA back on with " +
+  "$PCAS03 (see the organicmaps-linux-gps README).";
+
 function renderSky(k){
   const box = $("sky"), cnt = $("satCount"), note = $("gpsNote");
-  const msg = m => { box.classList.remove("on"); box.innerHTML = ""; cnt.innerHTML = ""; note.textContent = m; note.hidden = false; };
+  const msg = m => { box.classList.remove("on"); box.innerHTML = ""; cnt.innerHTML = ""; note.textContent = m; note.title = ""; note.hidden = false; };
   if(!k || !k.gpsd) return msg("gpsd not running — no satellite data");
   if(!k.receiver && !k.seen) return msg("No GPS receiver connected to gpsd");
+  if(!k.seen && (k.used_only || k.mode >= 2)){
+    msg("Fix OK, but the receiver isn't reporting satellites or signal levels");
+    note.title = NO_SKY_NOTE;
+    if(k.used_only) cnt.innerHTML = `<span class="lk">${k.used_only}</span><span class="of"> locked</span>`;
+    return;
+  }
   if(!k.seen) return msg("Receiver connected · searching for satellites…");
-  note.hidden = true;
+  note.hidden = true; note.title = "";
   cnt.innerHTML = `<span class="lk">${k.used}</span><span class="of"> locked / ${k.seen} seen</span>`;
   const bars = (k.sats||[]).slice(0, 32).map(t => {
     const h = t.snr == null ? 0 : Math.max(4, Math.min(100, t.snr / 50 * 100));
