@@ -72,10 +72,17 @@ class Sky:
         self.tpv_time = 0.0
         self.dop = {}          # dilution of precision from SKY
         self.device_info = {}  # path -> {driver, subtype, bps}
+        # Satellites-used count from a SKY report that has no satellite list.
+        # gpsd sends that when the receiver gives a fix ($GGA) but no $GSV
+        # sky view, e.g. a CASIC/AT6558 clone left in u-blox binary mode.
+        self.used_only = 0
+        self.used_only_time = 0.0
 
     def snapshot(self):
         with self.lock:
-            fresh = self.updated and time.time() - self.updated < STALE_AFTER
+            now = time.time()
+            fresh = self.updated and now - self.updated < STALE_AFTER
+            tpv_fresh = self.tpv_time and now - self.tpv_time < STALE_AFTER
             sats = list(self.sats) if fresh else []
             sats.sort(key=lambda s: (not s["used"], -(s["snr"] or 0), s["id"]))
             by_sys = {}
@@ -90,9 +97,12 @@ class Sky:
                 "used": sum(s["used"] for s in sats),
                 "by_system": by_sys,
                 "sats": sats,
-                "mode": self.mode if fresh else 0,
-                "course": (self.tpv.get("track") if self.tpv_time
-                           and time.time() - self.tpv_time < STALE_AFTER else None),
+                # Count of satellites used when gpsd has no per-satellite list
+                # (no signal levels available); 0 when a full list is present.
+                "used_only": (self.used_only if not sats and self.used_only_time
+                              and now - self.used_only_time < STALE_AFTER else 0),
+                "mode": self.mode if tpv_fresh else 0,
+                "course": self.tpv.get("track") if tpv_fresh else None,
             }
 
     def _handle(self, msg):
@@ -126,6 +136,13 @@ class Sky:
                     # reports; only a report with a satellite list replaces ours.
                     self.sats = [_sat_row(s) for s in msg["satellites"] if isinstance(s, dict)]
                     self.updated = time.time()
+                elif msg.get("nSat") == 0:
+                    # gpsd has a sky view, but it is empty right now
+                    self.sats = []
+                    self.updated = time.time()
+                if "satellites" not in msg and msg.get("uSat"):
+                    self.used_only = int(msg["uSat"])
+                    self.used_only_time = time.time()
 
     def _device(self, d):
         info = self.device_info.setdefault(d.get("path", ""), {})
