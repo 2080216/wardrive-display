@@ -253,6 +253,53 @@ def culprits(log_lines):
 stop = False
 
 
+def reap_orphan_helpers():
+    """Kill Kismet capture helpers (kismet_cap_*) left behind by an exited Kismet.
+
+    Seen on a Pi 5 (2026-12-21): kismet_cap_usbwifi outlived Kismet, holding
+    the console pipe and port 3501, so the supervisor never saw EOF (no log
+    merge) and the next Kismet failed with "bind: Address already in use".
+    Only our own helpers whose parent is no longer a running Kismet are
+    touched -- without their Kismet they do nothing useful.
+    """
+    def procs():
+        for d in glob.glob("/proc/[0-9]*"):
+            try:
+                with open(d + "/stat") as fh:
+                    st = fh.read()
+                # comm is in parens and may contain spaces; fields after it are fixed
+                comm = st[st.index("(") + 1:st.rindex(")")]
+                ppid = int(st[st.rindex(")") + 2:].split()[1])
+                # Real uid, not the /proc owner: a setuid-root helper (the
+                # Debian kismet_cap_usbwifi is) shows /proc/<pid> as root, but
+                # we may still signal it because its real uid is ours.
+                with open(d + "/status") as fh:
+                    ruid = next(int(l.split()[1]) for l in fh if l.startswith("Uid:"))
+                if ruid != os.getuid():
+                    continue
+                yield int(os.path.basename(d)), comm, ppid
+            except (OSError, ValueError):
+                continue
+
+    plist = list(procs())
+    kismets = {pid for pid, comm, _ in plist if comm == "kismet"}
+    orphans = [(pid, comm) for pid, comm, ppid in plist
+               if comm.startswith("kismet_cap_") and ppid not in kismets]
+    for pid, comm in orphans:
+        say(f"stopping leftover capture helper {comm} (pid {pid})")
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+    if orphans:
+        time.sleep(2)
+        for pid, _ in orphans:
+            try:
+                os.kill(pid, signal.SIGKILL)  # no-op error if it already exited
+            except OSError:
+                pass
+
+
 def on_signal(signum, _frame):
     global stop
     stop = True  # Kismet gets the same signal from the terminal / pkill
@@ -359,14 +406,24 @@ def main():
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", bufsize=1)
         threading.Thread(target=watcher, args=(proc, run_ids, set()), daemon=True).start()
-        with open(LOG_PATH, "a") as logf:
-            for line in proc.stdout:
-                echo(line)
-                logf.write(line)
-                logf.flush()
-                run_log.append(line)
-                del run_log[:-400]  # keep the tail for crash forensics
+
+        def pump():
+            with open(LOG_PATH, "a") as logf:
+                for line in proc.stdout:
+                    echo(line)
+                    logf.write(line)
+                    logf.flush()
+                    run_log.append(line)
+                    del run_log[:-400]  # keep the tail for crash forensics
+
+        # Read the console in a thread and wait on Kismet itself: a capture
+        # helper that outlives Kismet keeps the console pipe (and Kismet's
+        # remote-capture port 3501) open, so EOF alone would never come.
+        reader = threading.Thread(target=pump, daemon=True)
+        reader.start()
         rc = proc.wait()
+        reap_orphan_helpers()
+        reader.join(timeout=5)
         sig = -rc if rc < 0 else (rc - 128 if rc >= 128 else 0)
         crashed = not stop and sig in {int(s) for s in CRASH_SIGNALS}
         run.update(end=time.time(), exit="crash" if crashed else "stop",
