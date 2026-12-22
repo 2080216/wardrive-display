@@ -1124,13 +1124,13 @@ $("pausebtn").onclick = async () => {
 };
 $("stopbtn").onclick = async () => {
   if(stopped) return;
-  if(!confirm("Stop the wardrive? This logs the current drive, stops Kismet, and shuts the display down.")) return;
+  if(!confirm("Stop the wardrive? This logs the current drive, stops Kismet, shuts the display down and closes its windows.")) return;
   let res = {};
   try{ res = await (await fetch("/api/stop",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
   stopped = true;
   $("dot").className = "dot";
   const k = res.kismet;
-  const msg = k === "killed" ? "stopped · Kismet killed"
+  const msg = k === "killed" ? "stopped · Kismet killed · saving logs, windows close when done"
             : k === "not_running" ? "stopped · Kismet was not running"
             : k === "no_sudo" ? "display stopped · Kismet NOT killed (no sudo rule)"
             : "display stopped";
@@ -3504,6 +3504,62 @@ document.getElementById("foxBtn").addEventListener("click", () => {
   const w = window.open("/foxhunt", "foxhunt", "width=1100,height=720");
   if (w) w.focus(); else location.href = "/foxhunt";
 });
+</script>
+<dialog id="keysDlg" aria-labelledby="keysTitle">
+  <h2 id="keysTitle">Keyboard shortcuts</h2>
+  <table class="keys">
+    <tr><td><kbd>W</kbd></td><td>WiFi networks</td></tr>
+    <tr><td><kbd>B</kbd></td><td>Bluetooth devices</td></tr>
+    <tr><td><kbd>A</kbd></td><td>All devices</td></tr>
+    <tr><td><kbd>M</kbd></td><td>Route map</td></tr>
+    <tr><td><kbd>G</kbd></td><td>GPS satellites</td></tr>
+    <tr><td><kbd>F</kbd></td><td>Foxhunt</td></tr>
+    <tr><td><kbd>R</kbd></td><td>Rankings</td></tr>
+    <tr><td><kbd>L</kbd></td><td>Whitelist</td></tr>
+    <tr><td><kbd>H</kbd></td><td>Kismet restarts / data gaps</td></tr>
+    <tr><td><kbd>P</kbd></td><td>Pause / resume</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Close the open window</td></tr>
+    <tr><td><kbd>?</kbd></td><td>This list</td></tr>
+  </table>
+  <p class="note">Stop has no shortcut, so a stray key can't end a drive.</p>
+  <div style="text-align:right;margin-top:10px"><button id="keysClose" class="ctl">Close</button></div>
+</dialog>
+<style>
+  #keysDlg table.keys{border-collapse:collapse;margin-top:8px;font-size:13px}
+  #keysDlg td{padding:3px 10px 3px 0}
+  #keysDlg kbd{display:inline-block;min-width:1.6em;text-align:center;padding:1px 6px;border:1px solid var(--edge);
+               border-radius:5px;background:var(--panel2);font:600 12px ui-monospace,monospace}
+</style>
+<script>
+// One-key shortcuts. Each one clicks the existing button/tile, so every action
+// keeps its own logic and gating (e.g. Pause is still local-only). Off while
+// typing in a field, with Ctrl/Alt/Meta held, and while a window is open --
+// Esc closes that first (native <dialog> behaviour).
+(() => {
+  const keysDlg = document.getElementById("keysDlg");
+  document.getElementById("keysClose").onclick = () => keysDlg.close();
+  const targets = {
+    w: "wifiTile", b: "btTile", a: "totalBtn", m: "milesTile", g: "gpsTile",
+    f: "foxBtn", r: "rankbtn", l: "wlBtn", h: "healthBtn", p: "pausebtn",
+  };
+  document.addEventListener("keydown", ev => {
+    if (ev.ctrlKey || ev.altKey || ev.metaKey || ev.repeat || ev.defaultPrevented) return;
+    const t = ev.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    if (ev.key === "?") {
+      ev.preventDefault();
+      if (keysDlg.open) keysDlg.close();
+      else if (!document.querySelector("dialog[open]")) keysDlg.showModal();
+      return;
+    }
+    if (document.querySelector("dialog[open]")) return;
+    const id = targets[ev.key.toLowerCase()];
+    const el = id && document.getElementById(id);
+    if (!el || el.hidden || el.disabled || el.offsetParent === null) return;
+    ev.preventDefault();
+    el.click();
+  });
+})();
 </script>
 </body>
 </html>
