@@ -309,9 +309,13 @@ def collect(kismet_get, kismet_online, kismet_post=None):
             kind, label = _kind_of(drv.get("kismet.datasource.driver.type", ""),
                                    s.get("kismet.datasource.hardware", ""))
             r = row(name)
+            running = bool(s.get("kismet.datasource.running"))
+            if r.get("running") and not running:
+                # Kismet can list one card twice (same UUID): a live source and
+                # a dead leftover. Don't let the leftover mark the card off.
+                continue
             if r["kind"] == "other":
                 r.update(kind=kind, label=label)
-            running = bool(s.get("kismet.datasource.running"))
             r.update(
                 active=True, running=running,
                 paused=bool(s.get("kismet.datasource.paused")),
@@ -396,9 +400,12 @@ def set_active(name, on, kismet_get, kismet_post):
     if not _SAFE_NAME.match(name or ""):
         return False, "bad adapter name"
     sources = kismet_get("/datasource/all_sources.json") or []
-    src = next((s for s in sources
-                if name in (s.get("kismet.datasource.interface"),
-                            s.get("kismet.datasource.name"))), None)
+    matches = [s for s in sources
+               if name in (s.get("kismet.datasource.interface"),
+                           s.get("kismet.datasource.name"))]
+    # Prefer the live entry when Kismet lists a card twice (live + leftover).
+    src = next((s for s in matches if s.get("kismet.datasource.running")),
+               matches[0] if matches else None)
     if on:
         aid = adapter_id(name)
         if aid:
