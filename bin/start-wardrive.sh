@@ -14,11 +14,22 @@ URL="http://localhost:$PORT"
 # [capture] for exclusions); more can be switched on from the dashboard's
 # Adapters strip.
 
+# Browser profile the dashboard app window runs in (same path as open-dashboard.sh).
+APP_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/wardrive-display/app-window"
+
 disp_pid=""
 cleanup() {
   # Restore normal wifi on wlan0 (no-op unless our hotspot is actually up).
   "$PROJECT/bin/wifi-ap.sh" down 2>/dev/null || true
   [ -n "$disp_pid" ] && kill "$disp_pid" 2>/dev/null
+  # Close the dashboard's windows (the app window and any Foxhunt window it
+  # opened). They run in their own browser profile, so this never touches your
+  # normal browser. Only the launcher that started the display does this, so a
+  # second launch that finds everything already running doesn't close the
+  # first one's windows. Set WARDRIVE_KEEP_WINDOW=1 to leave them open.
+  if [ -n "$disp_pid" ] && [ "${WARDRIVE_KEEP_WINDOW:-0}" != "1" ]; then
+    pkill -f -- "--user-data-dir=$APP_PROFILE" 2>/dev/null || true
+  fi
 }
 trap cleanup EXIT
 
