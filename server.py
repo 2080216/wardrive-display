@@ -67,6 +67,10 @@ DRIVE_START = time.time()
 # persists across every wardrive. A logged drive records the miles since launch
 # or the last Reset (state["miles"] - _drive_start_miles, the latter staying 0).
 _drive_start_miles = 0.0
+# Distance only adds up while the GPS says we're moving. Parked, the fix
+# wanders 5-15 m (HDOP 3-4 on this receiver), well past the 2 m jitter floor,
+# and added ~0.06 mi in 20 minutes on 2026-12-22.
+MOVING_MPH = 2.0
 DRIVE_FIELDS = [
     "ended_at", "reason", "duration_min",
     "wifi_networks", "wifi_radios", "bluetooth", "ble", "bt", "miles",
@@ -776,7 +780,8 @@ def _gap_end(lat, lon, active):
     # winding road; skipped when the jump is implausible for the time.
     if g["a"] and b:
         d = haversine_miles(g["a"][0], g["a"][1], b[0], b[1])
-        if d / (secs / 3600) <= GAP_BRIDGE_MPH:
+        # >= 0.01 mi (16 m): a parked Kismet restart is drift, not a drive.
+        if d >= 0.01 and d / (secs / 3600) <= GAP_BRIDGE_MPH:
             gap["miles"] = round(d, 3)
             state["miles"] = round(state["miles"] + d, 3)
             state["total_miles"] = round(state["total_miles"] + d, 3)
@@ -1542,16 +1547,22 @@ def poll_loop():
                 state["speed_mph"] = round(speed_kmh * 0.62137119, 1)
                 state["updated"] = int(time.time())
 
-                # Accumulate distance between successive valid fixes.
+                # Accumulate distance between successive valid fixes, only while
+                # moving (MOVING_MPH). Below that the last point stays where you
+                # stopped, so the first leg after pulling away still counts.
                 if state["gps_active"] and lat is not None:
-                    if _last_point is not None:
+                    moving = (state["speed_mph"] or 0) >= MOVING_MPH
+                    if _last_point is None:
+                        _last_point = (lat, lon)
+                    elif moving:
                         d = haversine_miles(_last_point[0], _last_point[1], lat, lon)
                         # Ignore GPS jitter (<2 m) and glitch jumps (>0.5 mi/poll).
                         if 0.00124 < d < 0.5:
                             state["miles"] = round(state["miles"] + d, 3)
                             state["total_miles"] = round(state["total_miles"] + d, 3)
-                    _last_point = (lat, lon)
-                    track_add(lat, lon)
+                        _last_point = (lat, lon)
+                    if moving or track["break"]:
+                        track_add(lat, lon)  # parked: one point, no drift scribble
                 else:
                     _last_point = None
                     track["break"] = True
