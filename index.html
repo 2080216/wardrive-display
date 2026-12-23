@@ -2306,7 +2306,8 @@ function siteCard(x){
       const d = r.prev - r.rank;   // positive = moved up
       mv = d > 0 ? `<small class="up">▲ ${fmt(d)}</small>` : d < 0 ? `<small class="down">▼ ${fmt(-d)}</small>` : `<small>—</small>`;
     }
-    return `<div class="chip"><b>${r.rank ? "#"+fmt(r.rank) : "—"}</b><span>${esc(r.label)}</span>${mv}</div>`;
+    const note = r.note ? `<small>${esc(r.note)}</small>` : "";
+    return `<div class="chip"><b>${r.rank ? "#"+fmt(r.rank) : esc(r.text || "—")}</b><span>${esc(r.label)}</span>${mv}${note}</div>`;
   }).join("");
   const stats = (x.stats||[]).map(s => `<span>${esc(s.label)} <b>${fmt(s.value)}</b></span>`).join("");
   const board = (x.board||[]).length ? `<div class="btitle">${esc(x.board_title)}</div><table><tbody>` +
