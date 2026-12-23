@@ -70,7 +70,9 @@ AUTH = "Basic " + base64.b64encode(
     f"{opt('kismet', 'kismet_user')}:{opt('kismet', 'kismet_pass')}".encode()).decode()
 # Adapters never handed to Kismet: interface names, MACs, USB ports or drivers.
 #   rtw88_8822bu  Realtek 8822BU USB: trips a driver WARN on channel set and its
-#                 helper dies -> Kismet crash (2026-11-28).
+#                 helper dies -> Kismet crash (2026-11-28). The WARN came from
+#                 the HT40/VHT80 hop channels; adapters.SOURCE_OPTIONS now hops
+#                 it at 20 MHz on its own interface, so it can be un-excluded.
 #   hci_uart_bcm  the built-in serial Bluetooth.
 #   wlan0         the built-in WiFi (your internet). Every other adapter
 #                 captures; the hotspot borrows one only while it is on
@@ -336,7 +338,9 @@ def watcher(proc, run_ids, pending):
                 tries[a["id"]] = [n + 1, time.time()]
                 say(f"adding {a['name']} ({a['kind']}, {a['id']}) to the running Kismet"
                     + (f" (attempt {n + 1})" if n else ""))
-                k_req("/datasource/add_source.cmd", {"definition": a["name"]}, timeout=15)
+                k_req("/datasource/add_source.cmd",
+                      {"definition": adapters.source_definition(a["name"], a.get("driver"))},
+                      timeout=15)
                 run_ids[a["id"]] = a["name"]
             pending.clear()
             pending.update(seen_now)
@@ -388,7 +392,7 @@ def main():
                 "plugged-in adapters will be added automatically")
         args = ["kismet", "--wardrive"]
         for a in picked:
-            args += ["-c", a["name"]]
+            args += ["-c", adapters.source_definition(a["name"], a.get("driver"))]
         # Stale lock from a crashed run blocks the wifi helper from starting.
         try:
             os.remove("/tmp/.kismet_cap_linux_wifi_interface_lock")
