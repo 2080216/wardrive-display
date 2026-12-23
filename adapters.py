@@ -150,6 +150,30 @@ def _link_name(path):
         return ""
 
 
+# Kismet source options for drivers that need them, keyed by kernel driver.
+#   rtw88_8822bu  Realtek 8812BU/8822BU USB (in-kernel rtw88). Two problems with
+#                 Kismet's defaults, both measured on a Pi 5, kernel 6.18:
+#                 * the separate monitor interface Kismet adds (wlan1mon) gets
+#                   0 frames on any channel; the card's own interface switched
+#                   to monitor mode works. vif=<iface> makes Kismet do that.
+#                 * hopping through the HT40/VHT80 channel variants floods
+#                   WARN_ON at rtw88 phy.c (rtw_get_tx_power_params) and leaves
+#                   the radio deaf; 20 MHz-only hopping captures normally and
+#                   the WARNs stop.
+SOURCE_OPTIONS = {
+    "rtw88_8822bu": "vif={name},ht_channels=false,vht_channels=false",
+}
+
+
+def source_definition(name, driver=None):
+    """Kismet add_source / -c definition for an interface: the bare name, or
+    name:options for drivers listed in SOURCE_OPTIONS."""
+    if driver is None:
+        driver = _link_name(f"/sys/class/net/{name}/device/driver")
+    opts = SOURCE_OPTIONS.get(driver or "")
+    return f"{name}:{opts.format(name=name)}" if opts else name
+
+
 def _monitor_capable(phy):
     """True/False from `iw phy <phy> info`, or None if unknown."""
     try:
@@ -309,9 +333,13 @@ def collect(kismet_get, kismet_online, kismet_post=None):
             kind, label = _kind_of(drv.get("kismet.datasource.driver.type", ""),
                                    s.get("kismet.datasource.hardware", ""))
             r = row(name)
+            running = bool(s.get("kismet.datasource.running"))
+            if r.get("running") and not running:
+                # Kismet can list one card twice (same UUID): a live source and
+                # a dead leftover. Don't let the leftover mark the card off.
+                continue
             if r["kind"] == "other":
                 r.update(kind=kind, label=label)
-            running = bool(s.get("kismet.datasource.running"))
             r.update(
                 active=True, running=running,
                 paused=bool(s.get("kismet.datasource.paused")),
@@ -396,9 +424,12 @@ def set_active(name, on, kismet_get, kismet_post):
     if not _SAFE_NAME.match(name or ""):
         return False, "bad adapter name"
     sources = kismet_get("/datasource/all_sources.json") or []
-    src = next((s for s in sources
-                if name in (s.get("kismet.datasource.interface"),
-                            s.get("kismet.datasource.name"))), None)
+    matches = [s for s in sources
+               if name in (s.get("kismet.datasource.interface"),
+                           s.get("kismet.datasource.name"))]
+    # Prefer the live entry when Kismet lists a card twice (live + leftover).
+    src = next((s for s in matches if s.get("kismet.datasource.running")),
+               matches[0] if matches else None)
     if on:
         aid = adapter_id(name)
         if aid:
@@ -410,7 +441,7 @@ def set_active(name, on, kismet_get, kismet_post):
             if not src.get("kismet.datasource.running"):
                 kismet_post(f"/datasource/by-uuid/{uuid}/open_source.cmd", {})
             return True, f"{name} reopened"
-        kismet_post("/datasource/add_source.cmd", {"definition": name})
+        kismet_post("/datasource/add_source.cmd", {"definition": source_definition(name)})
         return True, f"{name} added"
     if not src:
         return True, f"{name} was not active"

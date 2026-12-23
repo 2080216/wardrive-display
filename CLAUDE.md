@@ -95,8 +95,12 @@ hit with only mt7921u + Bluetooth), so excluding rtw88 reduces frequency, not al
 crashes. That's why the design assumes crashes happen rather than trying to
 prevent them: `bin/kismet-supervise.py` relaunches, quarantines the adapter that
 errored just before the crash, and restarts on the rest; `rtw88_8822bu` is
-excluded from launch-time auto-detect. rtw88 is fine as the hotspot/AP radio,
-just not for monitor-mode capture.
+excluded from launch-time auto-detect by default. rtw88 is fine as the
+hotspot/AP radio. For capture, `adapters.SOURCE_OPTIONS` gives rtw88_8822bu
+`vif=<iface>,ht_channels=false,vht_channels=false` (found 2026-12-22 on a Pi 5):
+its separate monitor vif receives nothing, and the WARN fires on the HT40/VHT80
+hop channels. With those options it captures and the WARNs stop; take it out of
+`[capture] exclude` to use it.
 
 To soften the impact, the supervisor writes `supervise.json` (each run, crash,
 blamed adapter and its WigleCSV logs); `server.py` turns it plus its own
