@@ -397,6 +397,11 @@
           white-space:nowrap;font-variant-numeric:tabular-nums}
   .ad.quar{border-left-style:dashed}
   .adnote.err{color:var(--bad)}
+  /* folded strip: every adapter that's on is capturing cleanly */
+  .adsum,.adhide{all:unset;cursor:pointer;font-size:12px;letter-spacing:.04em;border-radius:999px;
+          padding:5px 12px;border:1px solid rgba(255,255,255,.09);background:rgba(42,42,46,.62)}
+  .adsum{color:var(--miles)} .adhide{color:var(--dim)}
+  .adsum:focus-visible,.adhide:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
   @media (max-width:540px){ .adapters .alabel{flex:1 1 100%} .adlist{flex-basis:100%} }
 
   /* Rankings */
@@ -2337,6 +2342,16 @@ async function loadRankings(){
 const KIND = {wifi:"WiFi", bluetooth:"BT", sdr:"SDR", lora:"LoRa", other:"Other"};
 const busyAd = new Set();
 let adMsg = "";
+// The strip folds to one "all capturing" button once every adapter that's on
+// has been capturing cleanly for AD_FOLD_MS, and unfolds by itself the moment
+// one errors, stalls, is sat out or is being switched. Tap to unfold it by hand.
+const AD_FOLD_MS = 8000;
+let adOkSince = 0, adOpen = false;
+function adProblem(a){
+  if(busyAd.has(a.name) || a.quarantine) return true;
+  if(a.extra) return !!a.active && a.stat_cls === "bad";  // LoRa / ADS-B cards
+  return !!a.active && (!!a.error || !!a.paused || !a.running);
+}
 function qLeft(sec){ return sec >= 60 ? `${Math.ceil(sec / 60)}m` : `${sec}s`; }
 function adStatus(a){
   if(busyAd.has(a.name)) return ["", "working…"];
@@ -2393,11 +2408,23 @@ async function loadAdapters(){
   const note = !list.length ? `<span class="adnote">No WiFi, Bluetooth or SDR adapters found.</span>`
     : !j.kismet_online ? `<span class="adnote">Start Kismet to switch adapters on and off.</span>` : "";
   const err = adMsg || j.error;
-  $("adapters").innerHTML = `<span class="alabel">Adapters</span>` +
+  const capturing = list.filter(a => !a.extra && a.active && a.running && !a.error).length;
+  const healthy = j.kismet_online && capturing > 0 && !err && !list.some(adProblem);
+  adOkSince = healthy ? (adOkSince || Date.now()) : 0;
+  if(!healthy) adOpen = false;  // next time it's healthy, fold again
+  if(healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS){
+    $("adapters").innerHTML = `<span class="alabel">Adapters</span><button class="adsum"
+      title="Every adapter that's on is capturing. Tap to show them.">✓ ${capturing} capturing ▾</button>`;
+    return;
+  }
+  const hide = healthy && adOpen ? `<button class="adhide" title="Fold the adapters away">Hide ▴</button>` : "";
+  $("adapters").innerHTML = `<span class="alabel">Adapters</span>${hide}` +
     (list.length ? `<div class="adlist" style="--n:${list.length}">${cards}</div>` : "") +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
 }
 $("adapters").addEventListener("click", async ev => {
+  if(ev.target.closest(".adsum")){ adOpen = true; loadAdapters(); return; }
+  if(ev.target.closest(".adhide")){ adOpen = false; loadAdapters(); return; }
   const b = ev.target.closest(".switch"); if(!b || b.disabled) return;
   const name = b.dataset.name, turnOn = b.dataset.on !== "true";
   if(turnOn && b.dataset.warn && !confirm(`${name}: ${b.dataset.warn}.\nTry to capture on it anyway?`)) return;
