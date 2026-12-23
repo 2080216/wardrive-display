@@ -159,9 +159,12 @@ def fetch_wdgwars(api_key, span=2):
         "board_title": "All-time leaderboard",
         "board": [],
     }
+    lb = {}
     try:
         st, lb = _http("GET", f"{WDGWARS_API}/api/leaderboard", h)
-        rows = lb.get("all_time") if st == 200 and isinstance(lb, dict) else None
+        if st != 200 or not isinstance(lb, dict):
+            lb = {}
+        rows = lb.get("all_time")
         if isinstance(rows, list):
             uid, uname = me.get("user_id"), out["user"].lower()
             board = [{
@@ -178,7 +181,28 @@ def fetch_wdgwars(api_key, span=2):
                 out["board"] = board[max(0, mine - span):mine + span + 1]
     except SiteError:
         pass
+    _wdgwars_unranked(out, me, lb)
     return out
+
+
+def _wdgwars_unranked(out, me, lb):
+    """WDGWars ranks only its top N per period (your_rank.top_n, 50) and sends
+    null below that, so say why a chip has no number instead of a bare dash:
+    "50+" with the gap to the last ranked player, or "no scans yet" today."""
+    top = _int((me.get("your_rank") or {}).get("top_n")) or 50
+    for r in out["ranks"]:
+        if r["rank"]:
+            continue
+        if r["label"] == "Today" and not _int(me.get("recent_today")):
+            r["note"] = "no scans yet"
+            continue
+        r["text"] = f"{top}+"
+        rows = lb.get("all_time") if r["label"] == "All-time" else None
+        if isinstance(rows, list) and rows and isinstance(rows[-1], dict):
+            gap = _int(rows[-1].get("total")) - _int(me.get("total"))
+            if gap > 0:
+                short = f"{gap / 1e6:.1f}M" if gap >= 1e6 else f"{round(gap / 1e3):,}k" if gap >= 1e3 else f"{gap:,}"
+                r["note"] = f"{short} to #{len(rows)}"
 
 
 # ---------------------------------------------------------------------------
