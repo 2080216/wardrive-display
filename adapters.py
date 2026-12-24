@@ -179,6 +179,23 @@ def parse_bands(raw):
     return [b.lower() for b in re.split(r"[,\s]+", raw or "") if b.strip()] or ["2.4", "5"]
 
 
+# Hop speed for chosen interfaces ([capture] hop_rates, e.g. "wlan2:8"), in
+# channels per second. By interface name, not by card: whatever is plugged in as
+# wlan2 gets it. Interfaces not listed use Kismet's channel_hop_speed.
+# Capped: asked for 15/sec, an RTL8822BU managed about 10 real hops (8 gave
+# about 6.5, 5 gave 4.4; uConsole, 2026-12-24).
+HOP_RATES = {}
+MAX_HOP_RATE = 10
+
+
+def parse_hop_rates(raw):
+    out = {}
+    for name, rate in re.findall(r"([A-Za-z0-9_.\-]+)\s*:\s*(\d+(?:\.\d+)?)", raw or ""):
+        if float(rate) > 0:
+            out[name] = min(max(float(rate), 1.0), float(MAX_HOP_RATE))
+    return out
+
+
 # Per-adapter band choice made on the Adapters strip: {adapter id: ["2.4", "5"]}.
 # Keyed by stable id, so it follows the card across ports, renames and restarts.
 BANDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapter-bands.json")
@@ -242,13 +259,15 @@ def _channel_band(ch):
     return "6" if "6e" in str(ch).lower() else "2.4" if int(m.group()) <= 14 else "5"
 
 
-def _hop_bands(src, chans, bands, kismet_post):
+def _hop_bands(src, chans, bands, kismet_post, rate=None):
     """Point a running Kismet source at these bands' channels. Kismet swaps the
     hop list in place: the capture helper isn't restarted (a dying helper is
-    what crashes Kismet), and it keeps its hop rate."""
+    what crashes Kismet), and it keeps its hop rate unless given a new one."""
     uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
-    kismet_post(f"/datasource/by-uuid/{uuid}/set_channel.cmd",
-                {"channels": [c for b in bands for c in chans[b]]})
+    cmd = {"channels": [c for b in bands for c in chans[b]]}
+    if rate:
+        cmd["rate"] = rate
+    kismet_post(f"/datasource/by-uuid/{uuid}/set_channel.cmd", cmd)
 
 
 def set_bands(name, bands, kismet_online, kismet_get, kismet_post):
@@ -286,34 +305,39 @@ _band_tries = {}  # source uuid -> last time sync_bands corrected it
 
 
 def sync_bands(kismet_get, kismet_post):
-    """Re-apply saved band choices. Kismet re-opens a source (switched back on,
-    or recovering from an error) with the options it was first added with.
-    Adapters without a saved choice, and radios locked to a channel, are left
-    alone."""
+    """Re-apply saved band choices and hop_rates. Kismet re-opens a source
+    (switched back on, or recovering from an error) with the options it was first added with.
+    Adapters with neither, and radios locked to a channel, are left alone."""
     saved = bands_load()
-    if not saved:
+    if not saved and not HOP_RATES:
         return
     for s in kismet_get("/datasource/all_sources.json") or []:
         name, uuid = s.get("kismet.datasource.interface") or "", s.get("kismet.datasource.uuid")
         hop = s.get("kismet.datasource.hop_channels") or []
         if not (s.get("kismet.datasource.running") and s.get("kismet.datasource.hopping") and hop):
             continue
-        if not _SAFE_NAME.match(name) or not saved.get(adapter_id(name)):
+        rate = HOP_RATES.get(name)
+        if not _SAFE_NAME.match(name) or not (rate or saved.get(adapter_id(name))):
             continue
         chans = band_channels(_phy_info(_phy_of(name)))
         want = bands_for(name, chans, saved)
-        if not chans or {_channel_band(c) for c in hop} == set(want):
+        bands_ok = (not saved.get(adapter_id(name))
+                    or {_channel_band(c) for c in hop} == set(want))
+        rate_ok = not rate or abs(float(s.get("kismet.datasource.hop_rate") or 0) - rate) < 0.05
+        if not chans or (bands_ok and rate_ok):
             continue
-        if time.time() - _band_tries.get(uuid, 0) < 30:
-            continue  # it didn't take; don't hammer Kismet
+        if bands_ok:  # only the speed is off: keep the channels it has
+            chans, want = {"": hop}, [""]
+        if time.time() - _band_tries.get(uuid, 0) < 90:
+            continue  # can take 30 s+ to land, and Kismet queues every repeat
         _band_tries[uuid] = time.time()
-        _hop_bands(s, chans, want, kismet_post)
+        _hop_bands(s, chans, want, kismet_post, rate)
 
 
 def source_definition(name, driver=None):
     """Kismet add_source / -c definition for an interface: the bare name, or
-    name:options for drivers listed in SOURCE_OPTIONS and/or the bands it
-    should hop (WiFi interfaces only)."""
+    name:options for drivers listed in SOURCE_OPTIONS and/or the bands and
+    speed it should hop (WiFi interfaces only)."""
     if driver is None:
         driver = _link_name(f"/sys/class/net/{name}/device/driver")
     opts = [o for o in (SOURCE_OPTIONS.get(driver or "") or "").format(name=name).split(",") if o]
@@ -325,6 +349,9 @@ def source_definition(name, driver=None):
             # Per-source options replace --wardrive's dot11_datasource_opt
             # defaults, so repeat the ones that keep HT40/VHT80 duplicates out.
             opts += bands + ["ht_channels=false", "vht_channels=false"]
+    if HOP_RATES.get(name):
+        opts += ["ht_channels=false", "vht_channels=false",
+                 f"channel_hoprate={HOP_RATES[name]:g}/sec"]
     opts = list(dict.fromkeys(opts))
     return f"{name}:{','.join(opts)}" if opts else name
 
