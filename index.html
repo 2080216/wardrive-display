@@ -746,10 +746,12 @@
      the zoom too, so the size limits are divided by it to still fit the screen. */
   @media (max-height:800px){
     dialog.btdlg, dialog.gpsdlg, dialog.netdlg{--dz:1.45; zoom:var(--dz)}
-    dialog.btdlg, dialog.netdlg{width:calc((100vw - 16px) / var(--dz));
-                                height:calc((100dvh - 16px) / var(--dz))}
-    dialog.gpsdlg{width:calc((100vw - 16px) / var(--dz));
-                  max-height:calc((100dvh - 16px) / var(--dz))}
+    /* !important: a window's own size (e.g. .healthdlg) would be zoomed past the
+       screen edge, taking its title and close button with it */
+    dialog.btdlg, dialog.netdlg{width:calc((100vw - 16px) / var(--dz)) !important;
+                                height:calc((100dvh - 16px) / var(--dz)) !important}
+    dialog.gpsdlg{width:calc((100vw - 16px) / var(--dz)) !important;
+                  max-height:calc((100dvh - 16px) / var(--dz)) !important}
   }
 </style>
 </head>
