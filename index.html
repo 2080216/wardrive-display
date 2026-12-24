@@ -85,6 +85,11 @@
   .ctl.pause.active{background:color-mix(in srgb,var(--gps) 16%,transparent)}
   .ctl.stop{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
   .ctl.stop:hover{border-color:var(--bad)}
+  /* two-tap confirm: see twoTap() */
+  .armed{background:#d32f2f!important;color:#fff!important;border-color:#d32f2f!important}
+  .tapnote{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:9999;pointer-events:none;box-sizing:border-box;
+    width:max-content;max-width:min(560px,92vw);padding:12px 18px;border-radius:12px;background:#1b1e24;color:#fff;
+    border:1px solid #d32f2f;font-size:14px;line-height:1.4;box-shadow:0 6px 24px #000a}
   .ctl.ap[aria-pressed=true]{color:var(--wifi);border-color:color-mix(in srgb,var(--wifi) 55%,var(--edge));
         background:color-mix(in srgb,var(--wifi) 15%,transparent)}
   .ctl.ap[aria-pressed=true]:hover{border-color:var(--wifi)}
@@ -1043,6 +1048,48 @@
 
 <script>
 const $ = id => document.getElementById(id);
+
+// ---- two-tap confirm, instead of confirm()/alert() windows ----
+// if(!twoTap(key, () => button, "why")) return;  First tap: the button turns red
+// ("Tap again") and the reason shows in a strip that goes away by itself. A second
+// tap on the same key within 5 s (8 s with a reason) returns true. Taps under 0.3 s
+// apart are one double tap, not a confirmation. `find` is called again and again
+// because many buttons are redrawn every second.
+const TAP = {key:null, at:0, timer:0, find:null, label:null, note:null, noteTimer:0};
+function tapNote(text, ms = 5000, host = null){
+  clearTimeout(TAP.noteTimer);
+  if(TAP.note) TAP.note.remove();
+  TAP.note = null;
+  if(!text) return;
+  const n = TAP.note = document.createElement("div");
+  n.className = "tapnote"; n.setAttribute("role", "status"); n.textContent = text;
+  // an open dialog covers the page, so the strip has to go inside it
+  (host || [...document.querySelectorAll("dialog[open]")].pop() || document.body).appendChild(n);
+  TAP.noteTimer = setTimeout(() => tapNote(""), ms);
+}
+function tapPaint(){
+  const b = TAP.find && TAP.find(); if(!b) return;
+  b.classList.add("armed");
+  if(b.textContent.trim() && b.textContent !== "Tap again"){ TAP.label = b.innerHTML; b.textContent = "Tap again"; }
+}
+function tapDisarm(){
+  clearInterval(TAP.timer);
+  const b = TAP.find && TAP.find();
+  if(b){ b.classList.remove("armed"); if(TAP.label !== null && b.textContent === "Tap again") b.innerHTML = TAP.label; }
+  TAP.key = TAP.find = TAP.label = null;
+  tapNote("");
+}
+function twoTap(key, find, why = ""){
+  const now = Date.now(), ms = why ? 8000 : 5000;
+  if(TAP.key === key && now - TAP.at < 300) return false;
+  if(TAP.key === key && now - TAP.at < ms){ tapDisarm(); return true; }
+  if(TAP.key !== null) tapDisarm();
+  TAP.key = key; TAP.at = now; TAP.find = find;
+  tapPaint();
+  tapNote(why && why + " Tap again to go ahead.", ms);
+  TAP.timer = setInterval(() => Date.now() - TAP.at >= ms ? tapDisarm() : tapPaint(), 100);
+  return false;
+}
 const fmt = n => Number(n).toLocaleString("en-US");
 let stopped = false, paused = false;
 
@@ -1126,9 +1173,9 @@ $("apbtn").onclick = async () => {
   if(b.disabled) return;
   const turningOn = b.dataset.on !== "1";
   const apIf = apSelCurrent || "the selected adapter";
-  if(turningOn && !confirm(apIf !== "wlan0"
-      ? `Start the hotspot on ${apIf}?\n\n${apIf} stops scanning in Kismet while the hotspot is on, and goes back to scanning when you turn it off.`
-      : `Start the hotspot on ${apIf}?\n\nIf that adapter is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
+  if(turningOn && !twoTap("ap:" + apIf, () => $("apbtn"), apIf !== "wlan0"
+      ? `${apIf} stops scanning in Kismet while the hotspot is on, and goes back to scanning when you turn it off.`
+      : `If ${apIf} is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
   b.disabled = true;
   const prev = b.textContent;
   b.textContent = turningOn ? "📶 …" : "📶 …";
@@ -1143,7 +1190,7 @@ $("pausebtn").onclick = async () => {
 };
 $("stopbtn").onclick = async () => {
   if(stopped) return;
-  if(!confirm("Stop the wardrive? This logs the current drive, stops Kismet, shuts the display down and closes its windows.")) return;
+  if(!twoTap("stop", () => $("stopbtn"))) return;
   let res = {};
   try{ res = await (await fetch("/api/stop",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
   stopped = true;
@@ -1764,7 +1811,8 @@ async function radioCmd(path, uuid){
   if(path === "lock"){
     const wifi = (n.radios || []).filter(r => r.running !== false);
     const hopping = wifi.filter(r => r.hopping && r.uuid !== uuid);
-    if(!hopping.length && !confirm("This is your only hopping WiFi radio. While it's locked, no other channels are wardriven. Lock it?")) return;
+    if(!hopping.length && !twoTap("lock:" + uuid, () => document.querySelector(`[data-lock="${CSS.escape(uuid)}"]`),
+      "This is your only hopping WiFi radio. While it's locked, no other channels are wardriven.")) return;
   }
   NET.msg = path === "lock" ? "Locking…" : "Going back to hopping…"; NET.err = false; renderRadios();
   let j = null;
@@ -1919,7 +1967,8 @@ function engParams(dry){
 }
 async function engStart(dry){
   const p = engParams(dry);
-  if(!dry && !confirm(`Transmit deauth frames to force ${p.client || "the client"} off ${p.ssid || p.bssid}?\n\nOnly do this on a network you are authorized to test. This is logged.`)) return;
+  if(!dry && !twoTap("deauth:" + JSON.stringify(p), () => $("engGo"),
+    `This transmits deauth frames to force ${p.client || "the client"} off ${p.ssid || p.bssid}. Only do this on a network you are authorized to test. This is logged.`)) return;
   try{ localStorage.setItem("eng_op", p.operator); }catch(e){}
   $("engErr").textContent = "";
   let j = null;
@@ -2120,10 +2169,10 @@ async function loadMapCache(){
     (j.online ? "" : ` · <b style="color:var(--gps)">offline</b>`);
 }
 $("mapClear").onclick = async () => {
-  if(!confirm("Delete the saved offline map? Areas will need internet again until re-viewed.")) return;
+  if(!twoTap("mapclear", () => $("mapClear"), "This deletes the saved offline map. Areas will need internet again until re-viewed.")) return;
   let j = null;
   try{ j = await (await fetch("/api/tiles/clear", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
-  if(!j || !j.ok){ alert(j && j.error ? "Can't clear: " + j.error : "Couldn't reach the dashboard server."); return; }
+  if(!j || !j.ok){ tapNote(j && j.error ? "Can't clear: " + j.error : "Couldn't reach the dashboard server."); return; }
   loadMapCache();
 };
 async function openMap(){
@@ -2285,7 +2334,7 @@ function renderSky(k){
 }
 
 $("reset").onclick = async () => {
-  if(confirm("Reset miles driven to 0?")){ await fetch("/api/reset",{method:"POST"}); tick(); }
+  if(twoTap("reset", () => $("reset"))){ await fetch("/api/reset",{method:"POST"}); tick(); }
 };
 $("logbtn").onclick = async () => {
   const b = $("logbtn");
@@ -2295,7 +2344,7 @@ $("logbtn").onclick = async () => {
   try{ d = await (await fetch("/api/log-drive",{method:"POST"})).json(); }catch(e){}
   if(!d || !d.logged){
     b.disabled = false;
-    alert(d ? "Nothing to log yet — no devices seen." : "Couldn't reach the dashboard server.");
+    tapNote(d ? "Nothing to log yet — no devices seen." : "Couldn't reach the dashboard server.");
     return;
   }
   b.textContent = "Logged ✓";
@@ -2441,8 +2490,9 @@ $("adapters").addEventListener("click", async ev => {
   if(ev.target.closest(".adhide")){ adOpen = false; loadAdapters(); return; }
   const b = ev.target.closest(".switch"); if(!b || b.disabled) return;
   const name = b.dataset.name, turnOn = b.dataset.on !== "true";
-  if(turnOn && b.dataset.warn && !confirm(`${name}: ${b.dataset.warn}.\nTry to capture on it anyway?`)) return;
-  if(turnOn && b.dataset.quar && !confirm(`${name} was sat out after Kismet crashed on it (${b.dataset.quar} left).\n\nBring it back now? If its capture fails again Kismet may crash and restart.`)) return;
+  const why = [b.dataset.warn && `${name}: ${b.dataset.warn}.`,
+    b.dataset.quar && `${name} was sat out after Kismet crashed on it (${b.dataset.quar} left). If its capture fails again Kismet may crash and restart.`].filter(Boolean).join(" ");
+  if(turnOn && why && !twoTap("adapter:" + name, () => [...document.querySelectorAll("#adapters .switch")].find(x => x.dataset.name === name), why)) return;
   busyAd.add(name); adMsg = ""; loadAdapters();
   let res;
   try{ res = await postJSON("/api/adapters/toggle", {name, on: turnOn}); }
@@ -2473,10 +2523,11 @@ $("rankGrid").addEventListener("click", ev => {
 menu.addEventListener("click", async ev => {
   const x = SITES[menu.dataset.site];
   const act = ev.target.closest("[data-act]")?.dataset.act;
+  if(x && act === "remove" && !twoTap("account:" + x.key, () => menu.hidden ? null : menu.querySelector('[data-act="remove"]'))) return;
   closeMenu();
   if(!x || !act) return;
   if(act === "edit") openAccount(x);
-  if(act === "remove" && confirm(`Remove your ${x.name} account from this display?`)){
+  if(act === "remove"){
     await postJSON("/api/rankings/remove", {site: x.key});
     loadRankings();
   }
