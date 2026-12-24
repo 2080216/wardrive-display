@@ -549,6 +549,10 @@ lacks or its region setting doesn't allow are crossed out, and one band always
 stays on. 6 GHz adds up to 59 channels, so a card scanning all three takes much
 longer per sweep. Cards you haven't set use `wifi_bands` under `[capture]`.
 
+To make one adapter scan faster than the rest, set `hop_rates` under `[capture]`,
+for example `hop_rates = wlan2:8` (channels per second). It goes by interface
+name, so it applies to whichever card is `wlan2`. Relaunch to use a new value.
+
 ### LoRa mesh and ADS-B cards (outside Kismet)
 
 Two more cards appear when the hardware is there, and their switches work with
