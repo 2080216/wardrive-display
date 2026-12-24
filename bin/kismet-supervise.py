@@ -37,6 +37,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -90,6 +91,10 @@ QFILE = os.path.join(HERE, "quarantine.json")
 SFILE = os.path.join(HERE, "supervise.json")   # session record the dashboard reads
 WIGLE_SPLIT = os.path.join(HERE, "bin", "wigle-split.py")
 AUTO_MERGE = opt("capture", "auto_merge", "true").lower() in ("1", "true", "yes", "on")
+# Starts the name of every log this machine writes, so logs from several devices
+# can share a folder. Only characters that are safe in a file name.
+DEVICE_NAME = re.sub(r"[^A-Za-z0-9_-]+", "-",
+                     opt("capture", "device_name") or socket.gethostname()).strip("-") or "Kismet"
 _log_lock = threading.Lock()
 _tty_gone = False
 
@@ -178,7 +183,7 @@ def merge_logs(sess):
 
     Only when Kismet restarted and so split the drive over several files. The
     originals are left where they are; the combined set goes to
-    <log dir>/merged/drive-<start time>/ (25 MB parts, WiGLE's upload cap).
+    <log dir>/merged/<device>-drive-<start time>/ (25 MB parts, WiGLE's upload cap).
     """
     logs = []
     for run in sess.get("runs", []):
@@ -186,10 +191,11 @@ def merge_logs(sess):
     if len(logs) < 2:
         return None
     stamp = time.strftime("%Y%m%d-%H%M%S", time.localtime(sess["started"]))
-    out = os.path.join(sess["log_dir"], "merged", f"drive-{stamp}")
+    name = f"{DEVICE_NAME}-drive-{stamp}"
+    out = os.path.join(sess["log_dir"], "merged", name)
     say(f"combining {len(logs)} WigleCSV logs from this drive -> {out}")
     try:
-        r = subprocess.run([sys.executable, WIGLE_SPLIT, "--out", out, "--name", f"drive-{stamp}"]
+        r = subprocess.run([sys.executable, WIGLE_SPLIT, "--thin", "--out", out, "--name", name]
                            + sorted(logs), capture_output=True, text=True, timeout=600)
         ok = r.returncode == 0
         msg = (r.stdout if ok else r.stderr or r.stdout).strip()
@@ -390,7 +396,7 @@ def main():
         if not picked:
             say("no usable adapters right now -- starting Kismet anyway; "
                 "plugged-in adapters will be added automatically")
-        args = ["kismet", "--wardrive"]
+        args = ["kismet", "--wardrive", "-t", DEVICE_NAME]
         for a in picked:
             args += ["-c", adapters.source_definition(a["name"], a.get("driver"))]
         # Stale lock from a crashed run blocks the wifi helper from starting.

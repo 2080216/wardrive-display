@@ -9,9 +9,15 @@ a size limit (default 25 MB, WiGLE's per-file upload cap).
 Each section is a valid standalone WigleCSV: the two WiGLE header lines (the
 `WigleWifi-...` preamble and the `MAC,SSID,...` column header) followed by data
 rows. Rows are copied byte-for-byte and never split across a section boundary.
-No deduplication -- WiGLE dedupes observations server-side.
+No deduplication by default -- WiGLE dedupes observations server-side.
 
-Streams line by line, so multi-hundred-MB inputs use almost no memory.
+--thin drops repeats that add nothing: Kismet logs a device again every second or
+so, and hours parked can fill a whole 25 MB section with ~150 networks, which an
+upload site then reports as a nearly empty file. It keeps the strongest sighting
+of each device per name and ~10 m spot, so no network, name or place is lost.
+
+Streams line by line, so multi-hundred-MB inputs use almost no memory (--thin
+holds the kept rows).
 Standard library only, to match the rest of this project.
 
 Examples:
@@ -29,6 +35,7 @@ import argparse
 import datetime
 import glob
 import os
+import re
 import sys
 
 MB = 1024 * 1024
@@ -65,6 +72,42 @@ def read_header(fh):
     if not pre or not col:
         return None
     return pre, col
+
+
+# FirstSeen onward. An SSID may hold commas, so anchor on the timestamp.
+_SEEN = re.compile(rb",\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,")
+
+
+class Thinner:
+    """Keeps the strongest row per (MAC, name, ~10 m spot), in time order."""
+
+    def __init__(self):
+        self.best = {}   # key -> [order, rssi, line]
+        self.odd = []    # rows we can't read are passed through untouched
+        self.n = 0
+
+    def add(self, line):
+        self.n += 1
+        m = _SEEN.search(line, 17)
+        try:
+            f = line[m.end():].split(b",")
+            # Older Kismet has no Frequency column: Channel,RSSI,Lat,Lon,Alt,Acc,Type
+            o = 1 if len(f) == 7 else 2
+            rssi = float(f[o])
+            key = (line[:m.start()], round(float(f[o + 1]), 4), round(float(f[o + 2]), 4))
+        except (AttributeError, IndexError, ValueError):
+            self.odd.append((self.n, line))
+            return
+        # RSSI 0 means "not measured", not "very strong"
+        rssi = rssi if rssi < 0 else -999
+        old = self.best.get(key)
+        if old is None or rssi > old[1]:
+            self.best[key] = (self.n, rssi, line)
+
+    def rows(self):
+        kept = [(n, line) for n, _, line in self.best.values()] + self.odd
+        kept.sort(key=lambda x: x[0])
+        return (line for _, line in kept)
 
 
 class Sectioner:
@@ -142,6 +185,8 @@ def main():
                     help="section filename prefix (default 'wardrive')")
     ap.add_argument("--recursive", action="store_true",
                     help="descend into sub-folders when an input is a directory")
+    ap.add_argument("--thin", action="store_true",
+                    help="drop repeat sightings of a device from the same ~10 m spot")
     ap.add_argument("--dry-run", action="store_true",
                     help="report the plan without writing any files")
     args = ap.parse_args()
@@ -174,6 +219,7 @@ def main():
 
     print(f"inputs: {len(files)} file(s), cap {args.max_mb} MB per section")
     sec = Sectioner(out_dir, args.name, pre, col, max_bytes, args.dry_run)
+    thin = Thinner() if args.thin else None
     skipped = []
     data_in = 0
     for f in files:
@@ -187,16 +233,23 @@ def main():
                       f"rows anyway", file=sys.stderr)
             rows_here = 0
             for line in fh:
-                sec.add(line)
+                if not line.endswith(b"\n"):   # cut short by a power loss
+                    line += b"\n"
+                (thin or sec).add(line)
                 rows_here += 1
             data_in += rows_here
             if rows_here == 0:
                 skipped.append((f, "header only, no data rows"))
+    if thin:
+        for line in thin.rows():
+            sec.add(line)
     sec.close()
 
     verb = "would write" if args.dry_run else "wrote"
     print(f"\nread {data_in} data row(s); {verb} {len(sec.sections)} section(s) "
           f"to {out_dir}/")
+    if thin:
+        print(f"dropped {data_in - sec.total} repeat sighting(s), kept {sec.total}")
     for path, size, rows in sec.sections:
         print(f"  {os.path.basename(path):<28} {size/MB:6.2f} MB  {rows:>8} rows")
     if skipped:
