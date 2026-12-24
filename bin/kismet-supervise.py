@@ -383,6 +383,7 @@ def main():
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGHUP, on_signal)  # terminal window closed
     crashes = []
+    failed = 0
     sess = {"pid": os.getpid(), "started": time.time(), "ended": None,
             "log_dir": os.getcwd(), "runs": [], "merged": None}
     s_save(sess)
@@ -442,6 +443,8 @@ def main():
         s_save(sess)
         if not crashed:
             say(f"Kismet exited (code {rc}) -- not restarting")
+            if rc > 0 and not stop:
+                failed = rc     # it gave up by itself: tell start-wardrive.sh
             break
 
         say(f"Kismet crashed ({signal.Signals(sig).name}) after "
@@ -478,7 +481,8 @@ def main():
             merge_logs(sess)
         except Exception as e:  # never let a merge problem hide Kismet's exit
             say(f"combining logs failed: {e.__class__.__name__}: {e}")
+    return failed
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
