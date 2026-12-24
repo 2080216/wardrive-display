@@ -122,6 +122,7 @@ class Radios:
         self.adsb_started = 0.0
         self._adsb_thread = None
         self.adsb_hist = {}        # hex -> {"raw", "first", "last", "trail", "max_alt", "min_alt", "closest"}
+        self.log = None            # radiolog.RadioLog, set by server.py: saves what is heard
         self.acdb = aircraftdb.AircraftDB((opt("radios", "aircraft_db") or "").strip())
 
     # persistence -----------------------------------------------------------
@@ -214,7 +215,7 @@ class Radios:
         if not on:
             stat, cls = "off", ""
         elif st == "connected":
-            stat, cls = f"{nodes} nodes · {recent} in 15 min", "on"
+            stat, cls = f"{nodes} nodes · {recent} in 15 min" + self._saved(1), "on"
         elif st in ("reconnecting", "no radio") and self.mesh_where == f"tcp:{AUTOSWITCH[0]}:{AUTOSWITCH[1]}":
             # mesh-autoswitch refuses us while another mesh app is using the radio
             stat, cls = "radio in use by another mesh app — waiting", "warn"
@@ -258,9 +259,13 @@ class Radios:
                 with open(self.adsb_json) as f:
                     d = json.load(f)
                 rows = []
+                made = d.get("now")
+                fresh = isinstance(made, (int, float)) and abs(time.time() - made) < 30
                 for a in d.get("aircraft") or []:
                     if not isinstance(a, dict) or (a.get("seen") or 0) > ADSB_STALE:
                         continue
+                    if self.log and fresh:
+                        self.log.add_aircraft(a, made)
                     alt = a.get("alt_baro", a.get("altitude"))
                     h = self._remember(a) or {}
                     db = h.get("db") or {}
@@ -360,11 +365,15 @@ class Radios:
         elif not self.adsb["updated"]:
             stat, cls = "starting…", "warn"
         else:
-            stat, cls = f"{n} aircraft · {located} on map", "on"
+            stat, cls = f"{n} aircraft · {located} on map" + self._saved(0), "on"
         return {"name": "adsb", "kind": "sdr", "label": "ADS-B", "extra": True,
                 "driver": f"RTL-SDR · {self.adsb_unit} 1090 MHz", "present": True,
                 "active": on, "running": bool(running and self.adsb["updated"]),
                 "can_toggle": True, "stat": stat, "stat_cls": cls}
+
+    def _saved(self, i):
+        n = self.log.counts()[i] if self.log else 0
+        return f" · {n} saved" if n else ""
 
     # strip + toggle --------------------------------------------------------
     def rows(self):
