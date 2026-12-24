@@ -84,6 +84,8 @@ DRIVE_FIELDS = [
 # ---------------------------------------------------------------------------
 cfg = configparser.ConfigParser(interpolation=None)  # passwords may contain %
 cfg.read(os.path.join(HERE, "config.ini"))
+adapters.WIFI_BANDS = adapters.parse_bands(
+    cfg.get("capture", "wifi_bands", fallback="2.4, 5"))  # same as the supervisor
 
 
 def _opt(key, default):
