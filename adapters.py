@@ -165,13 +165,33 @@ SOURCE_OPTIONS = {
 }
 
 
+# WiFi bands capture adapters hop ([capture] wifi_bands; 2.4 / 5 / 6 / all).
+# 6 GHz is off by default: a Wi-Fi 6E card (MT7921AU...) adds 59 mostly empty
+# channels and a sweep takes ~2.5x longer, so passing networks get missed.
+# bin/kismet-supervise.py and server.py set this from config.ini at start.
+WIFI_BANDS = ["2.4", "5"]
+_BAND_OPT = {"2.4": "band24ghz", "2": "band24ghz", "5": "band5ghz", "6": "band6ghz"}
+
+
+def parse_bands(raw):
+    return [b.lower() for b in re.split(r"[,\s]+", raw or "") if b.strip()] or ["2.4", "5"]
+
+
 def source_definition(name, driver=None):
     """Kismet add_source / -c definition for an interface: the bare name, or
-    name:options for drivers listed in SOURCE_OPTIONS."""
+    name:options for drivers listed in SOURCE_OPTIONS and/or the configured
+    WIFI_BANDS (WiFi interfaces only)."""
     if driver is None:
         driver = _link_name(f"/sys/class/net/{name}/device/driver")
-    opts = SOURCE_OPTIONS.get(driver or "")
-    return f"{name}:{opts.format(name=name)}" if opts else name
+    opts = [o for o in (SOURCE_OPTIONS.get(driver or "") or "").format(name=name).split(",") if o]
+    if "all" not in WIFI_BANDS and os.path.exists(f"/sys/class/net/{name}/phy80211"):
+        bands = [_BAND_OPT[b] + "=true" for b in WIFI_BANDS if b in _BAND_OPT]
+        if bands:
+            # Per-source options replace --wardrive's dot11_datasource_opt
+            # defaults, so repeat the ones that keep HT40/VHT80 duplicates out.
+            opts += bands + ["ht_channels=false", "vht_channels=false"]
+    opts = list(dict.fromkeys(opts))
+    return f"{name}:{','.join(opts)}" if opts else name
 
 
 def _monitor_capable(phy):

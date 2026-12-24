@@ -79,6 +79,8 @@ AUTH = "Basic " + base64.b64encode(
 #                 captures; the hotspot borrows one only while it is on
 #                 (adapters.ap_hold_*), and pick_capture skips it meanwhile.
 EXCLUDE = opt_list("capture", "exclude", "wlan0, rtw88_8822bu, hci_uart_bcm")
+# WiFi bands to hop: 2.4, 5, 6 or "all" (6 GHz off by default, see adapters.py).
+adapters.WIFI_BANDS = adapters.parse_bands(opt("capture", "wifi_bands", "2.4, 5"))
 QUARANTINE_MIN = float(opt("capture", "quarantine_minutes", "10"))
 QUARANTINE_MAX_MIN = 60
 WATCH_SECONDS = 10
