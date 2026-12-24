@@ -21,6 +21,7 @@ import json
 import os
 import re
 import subprocess
+import threading
 import time
 import urllib.parse
 
@@ -165,22 +166,172 @@ SOURCE_OPTIONS = {
 }
 
 
+# WiFi bands capture adapters hop ([capture] wifi_bands; 2.4 / 5 / 6 / all),
+# unless an adapter has its own choice from the Adapters strip (BANDS_FILE).
+# 6 GHz is off by default: a Wi-Fi 6E card (MT7921AU...) adds 59 mostly empty
+# channels and a sweep takes ~2.5x longer, so passing networks get missed.
+# bin/kismet-supervise.py and server.py set this from config.ini at start.
+WIFI_BANDS = ["2.4", "5"]
+_BAND_OPT = {"2.4": "band24ghz", "5": "band5ghz", "6": "band6ghz"}
+
+
+def parse_bands(raw):
+    return [b.lower() for b in re.split(r"[,\s]+", raw or "") if b.strip()] or ["2.4", "5"]
+
+
+# Per-adapter band choice made on the Adapters strip: {adapter id: ["2.4", "5"]}.
+# Keyed by stable id, so it follows the card across ports, renames and restarts.
+BANDS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapter-bands.json")
+BANDS = ("2.4", "5", "6")
+_bands_lock = threading.Lock()
+
+
+def bands_load():
+    try:
+        with open(BANDS_FILE) as fh:
+            d = json.load(fh)
+        return {k: [b for b in BANDS if b in v] for k, v in d.items() if isinstance(v, list)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _phy_info(phy):
+    """Text of `iw phy <phy> info`, or "" if it can't be read."""
+    try:
+        return subprocess.run(["iw", "phy", phy, "info"], capture_output=True,
+                              text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _phy_of(name):
+    return _read(f"/sys/class/net/{name}/phy80211/name")
+
+
+def band_channels(info):
+    """{"2.4": ["1", ...], "5": ["36", ...], "6": ["1W6e", ...]}: the 20 MHz
+    channels a card may use here, in Kismet's channel names. Bands the card
+    lacks, or the regulatory domain disables, are left out."""
+    out = {}
+    for mhz, ch, rest in re.findall(r"\* (\d+)(?:\.\d+)? MHz \[(\d+)\](.*)", info):
+        f = int(mhz)
+        if "disabled" in rest or not 2400 <= f <= 7125:
+            continue
+        band = "2.4" if f < 3000 else "5" if f < 5925 else "6"
+        out.setdefault(band, []).append(ch + "W6e" if band == "6" else ch)
+    return out
+
+
+def bands_for(name, supported=None, saved=None):
+    """Bands this adapter should hop: its own saved choice, else the configured
+    WIFI_BANDS -- limited to `supported` when that is known."""
+    want = (bands_load() if saved is None else saved).get(adapter_id(name))
+    if not want:
+        want = BANDS if "all" in WIFI_BANDS else ["2.4" if b == "2" else b for b in WIFI_BANDS]
+    want = [b for b in BANDS if b in want]
+    if supported:
+        want = [b for b in want if b in supported] or [b for b in BANDS if b in supported]
+    return want
+
+
+def _channel_band(ch):
+    """Band of a Kismet channel name ("6", "36HT40+", "5W6e")."""
+    m = re.match(r"\d+", str(ch))
+    if not m:
+        return ""
+    return "6" if "6e" in str(ch).lower() else "2.4" if int(m.group()) <= 14 else "5"
+
+
+def _hop_bands(src, chans, bands, kismet_post):
+    """Point a running Kismet source at these bands' channels. Kismet swaps the
+    hop list in place: the capture helper isn't restarted (a dying helper is
+    what crashes Kismet), and it keeps its hop rate."""
+    uuid = urllib.parse.quote(src.get("kismet.datasource.uuid", ""))
+    kismet_post(f"/datasource/by-uuid/{uuid}/set_channel.cmd",
+                {"channels": [c for b in bands for c in chans[b]]})
+
+
+def set_bands(name, bands, kismet_online, kismet_get, kismet_post):
+    """Save which bands an adapter hops and apply it now if it is capturing.
+    Returns (ok, msg)."""
+    if not _SAFE_NAME.match(name or "") or not _phy_of(name):
+        return False, "not a WiFi adapter on this machine"
+    want = [b for b in BANDS if isinstance(bands, list) and b in bands]
+    if not want:
+        return False, "keep at least one band on"
+    chans = band_channels(_phy_info(_phy_of(name)))
+    missing = [b for b in want if b not in chans]
+    if missing:
+        return False, f"can't use {' / '.join(missing)} GHz here"
+    aid = adapter_id(name)
+    if not aid:
+        return False, "adapter has no address yet, try again"
+    with _bands_lock:
+        saved = bands_load()
+        saved[aid] = want
+        tmp = BANDS_FILE + ".tmp"
+        with open(tmp, "w") as fh:
+            json.dump(saved, fh, indent=1)
+        os.replace(tmp, BANDS_FILE)
+    label = " + ".join(want) + " GHz"
+    if kismet_online:
+        for s in kismet_get("/datasource/all_sources.json") or []:
+            if s.get("kismet.datasource.interface") == name and s.get("kismet.datasource.running"):
+                _hop_bands(s, chans, want, kismet_post)
+                return True, f"{name} now scans {label}"
+    return True, f"{name} will scan {label} when it's on"
+
+
+_band_tries = {}  # source uuid -> last time sync_bands corrected it
+
+
+def sync_bands(kismet_get, kismet_post):
+    """Re-apply saved band choices. Kismet re-opens a source (switched back on,
+    or recovering from an error) with the options it was first added with.
+    Adapters without a saved choice, and radios locked to a channel, are left
+    alone."""
+    saved = bands_load()
+    if not saved:
+        return
+    for s in kismet_get("/datasource/all_sources.json") or []:
+        name, uuid = s.get("kismet.datasource.interface") or "", s.get("kismet.datasource.uuid")
+        hop = s.get("kismet.datasource.hop_channels") or []
+        if not (s.get("kismet.datasource.running") and s.get("kismet.datasource.hopping") and hop):
+            continue
+        if not _SAFE_NAME.match(name) or not saved.get(adapter_id(name)):
+            continue
+        chans = band_channels(_phy_info(_phy_of(name)))
+        want = bands_for(name, chans, saved)
+        if not chans or {_channel_band(c) for c in hop} == set(want):
+            continue
+        if time.time() - _band_tries.get(uuid, 0) < 30:
+            continue  # it didn't take; don't hammer Kismet
+        _band_tries[uuid] = time.time()
+        _hop_bands(s, chans, want, kismet_post)
+
+
 def source_definition(name, driver=None):
     """Kismet add_source / -c definition for an interface: the bare name, or
-    name:options for drivers listed in SOURCE_OPTIONS."""
+    name:options for drivers listed in SOURCE_OPTIONS and/or the bands it
+    should hop (WiFi interfaces only)."""
     if driver is None:
         driver = _link_name(f"/sys/class/net/{name}/device/driver")
-    opts = SOURCE_OPTIONS.get(driver or "")
-    return f"{name}:{opts.format(name=name)}" if opts else name
+    opts = [o for o in (SOURCE_OPTIONS.get(driver or "") or "").format(name=name).split(",") if o]
+    if os.path.exists(f"/sys/class/net/{name}/phy80211") and (
+            "all" not in WIFI_BANDS or bands_load().get(adapter_id(name))):
+        chans = band_channels(_phy_info(_phy_of(name)))
+        bands = [_BAND_OPT[b] + "=true" for b in bands_for(name, chans)]
+        if bands:
+            # Per-source options replace --wardrive's dot11_datasource_opt
+            # defaults, so repeat the ones that keep HT40/VHT80 duplicates out.
+            opts += bands + ["ht_channels=false", "vht_channels=false"]
+    opts = list(dict.fromkeys(opts))
+    return f"{name}:{','.join(opts)}" if opts else name
 
 
-def _monitor_capable(phy):
+def _monitor_capable(phy, info=None):
     """True/False from `iw phy <phy> info`, or None if unknown."""
-    try:
-        out = subprocess.run(["iw", "phy", phy, "info"], capture_output=True,
-                             text=True, timeout=3).stdout
-    except (OSError, subprocess.SubprocessError):
-        return None
+    out = _phy_info(phy) if info is None else info
     m = re.search(r"Supported interface modes:\n((?:\s+\* .+\n)+)", out)
     if not m:
         return None
@@ -196,11 +347,13 @@ def scan_local():
         if not os.path.exists(os.path.join(base, "phy80211")):
             continue
         phy = _read(os.path.join(base, "phy80211", "name"))
+        info = _phy_info(phy) if phy else ""
         found.append({
             "name": n, "kind": "wifi",
             "driver": _link_name(os.path.join(base, "device", "driver")),
             "usb": os.path.realpath(os.path.join(base, "device")).find("/usb") >= 0,
-            "monitor": _monitor_capable(phy) if phy else None,
+            "monitor": _monitor_capable(phy, info),
+            "bands": [b for b in BANDS if b in band_channels(info)],
             "mode": {"803": "monitor"}.get(_read(os.path.join(base, "type")), "managed"),
             "phy": phy,
         })
@@ -285,6 +438,7 @@ def signal_for(uuid, kismet_post):
 def collect(kismet_get, kismet_online, kismet_post=None):
     """Merged adapter list for the dashboard."""
     local = scan_local()
+    saved = bands_load()
     rows = {}
     order = []
 
@@ -294,7 +448,7 @@ def collect(kismet_get, kismet_online, kismet_post=None):
                           "present": False, "kismet_can_use": False, "active": False,
                           "running": False, "paused": False, "error": "", "warning": "",
                           "packets": 0, "uuid": "", "monitor": None, "usb": False,
-                          "note": ""}
+                          "note": "", "bands": None}
             order.append(name)
         return rows[name]
 
@@ -305,6 +459,10 @@ def collect(kismet_get, kismet_online, kismet_post=None):
         r.update(kind=a["kind"], driver=a["driver"], present=True, usb=a["usb"],
                  monitor=a.get("monitor"),
                  label="WiFi" if a["kind"] == "wifi" else "Bluetooth")
+
+        # Band picker: which bands the card has here, and which it hops.
+        if a["kind"] == "wifi" and a["bands"] and a.get("monitor") is not False:
+            r["bands"] = {"supported": a["bands"], "on": bands_for(a["name"], a["bands"], saved)}
 
     sdrs = [a for a in local if a["kind"] == "sdr"]
     error = ""
@@ -350,7 +508,8 @@ def collect(kismet_get, kismet_online, kismet_post=None):
                 packets=int(s.get("kismet.datasource.num_packets", 0) or 0),
             )
             r["driver"] = r["driver"] or s.get("kismet.datasource.hardware", "")
-            if not running and not r["error"]:
+            if not running and r["error"] in ("", "Source disabled"):
+                r["error"] = ""
                 r["active"] = False  # closed by the user: show as off
 
     # Drop duplicates of one physical card:

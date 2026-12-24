@@ -520,6 +520,14 @@ Organic Maps link, altitude, speed, heading, estimated accuracy (± ft),
 HDOP/PDOP with a plain-English rating, GPS time, the receiver gpsd is using,
 and a table of every satellite's signal, elevation, azimuth and status.
 
+## Full screen
+
+Press **F11** for full screen (kiosk launchers start that way). The desktop's
+taskbar is hidden then, so the time and, on a machine with a battery, its level
+appear at the top of the dashboard and in every pop-up window. Hover over the battery for
+the hours left. The time is this browser's; the battery is the computer running
+the display.
+
 ## Adapters strip
 
 The top of the dashboard lists every capture adapter: **WiFi** cards, **Bluetooth**
@@ -532,6 +540,14 @@ adapter as a capture source, or closes it). This lasts until Kismet stops; on
 the next launch the launcher picks adapters again from what's plugged in. With Kismet
 off, the strip still lists the hardware but the switches are disabled. Like the
 account form, the switches only work from this computer.
+
+Each WiFi card also has **2.4 / 5 / 6** buttons for the bands (GHz) it scans, so
+with several adapters you can give each its own band. A change applies at once,
+without restarting the capture, and is remembered for that card (by MAC, in
+`adapter-bands.json`), whatever port or name it comes back with. Bands the card
+lacks or its region setting doesn't allow are crossed out, and one band always
+stays on. 6 GHz adds up to 59 channels, so a card scanning all three takes much
+longer per sweep. Cards you haven't set use `wifi_bands` under `[capture]`.
 
 ### LoRa mesh and ADS-B cards (outside Kismet)
 
@@ -565,7 +581,23 @@ remembered across restarts (`radios.json`):
   `[radios] aircraft_db`). Aircraft with a position show as
   ✈ icons on the map (**Aircraft** layer). The dashboard's user needs
   passwordless `sudo systemctl` for the unit. Settings: `[radios] adsb_service`,
-  `adsb_json`. Don't also run a Kismet SDR source on the same dongle.
+  `adsb_json`. Only one program can use a dongle, so while this
+  card is on, Kismet's own SDR cards for it (`rtladsb-0`, `rtl433-0`) are locked.
+
+**Saved with the drive.** Kismet's logs hold WiFi and Bluetooth only, so
+`radiolog.py` saves these next to them, under the same kind of name:
+
+| File | What's in it |
+|---|---|
+| `NAME-DATE-TIME.aircraft.json` | Every aircraft heard, with its last known position, in readsb's format |
+| `NAME-DATE-TIME.mesh.json` | Mesh nodes heard over the air that reported a position, as WDGWars mesh records |
+| `NAME-DATE-TIME.radios.jsonl` | Every sighting, with where you were. For your own records, not for upload |
+
+They're saved every 10 seconds while the cards are on, and each card shows how
+many are saved. The mesh file leaves out your own node, nodes that only reached
+the radio through the internet (MQTT), and old entries in its saved node list.
+List any other nodes you own in `[radios] mesh_exclude`: their position can be
+your home. Nodes from the Cardputer LoRa bridge aren't saved.
 
 **uConsole AIO v2:** the SX1262 LoRa radio is shared by Meshtastic, MeshCore and
 Reticulum. `mesh-autoswitch` (a local helper on the uConsole, not part of this
@@ -695,6 +727,24 @@ refresh_seconds = 1800   # minimum 300
 Standings refresh in the background every 30 minutes by default; **Refresh**
 fetches now (at most once a minute). WiGLE ranks leave out WiGLE's
 "anonymous" bucket, so they match the website.
+
+## Uploading to WDGWars
+
+The **Upload** button (next to Rankings) lists what hasn't gone to
+[wdgwars.pl](https://wdgwars.pl) from here yet and sends it when you press
+**Upload** in that window, never by itself. It needs your WDGWars API key (see
+above) and only works from this computer.
+
+- **WiFi + Bluetooth**: the `.wiglecsv` logs in your log folder (not its
+  subfolders). Untick any you don't want to send. A log still being written is
+  sent up to now; next time only the rows added since go up.
+- **Aircraft** from the `.aircraft.json` files, and **mesh nodes** from the
+  `.mesh.json` files, if they reported a position. Each is sent once per 30 days.
+
+Afterwards it shows what WDGWars counted as new or already known. Whatever
+wasn't accepted stays on the list. What was sent is remembered in
+`wdgwars-uploads.json`. By hand, the website's upload form takes `.wiglecsv` and
+`.aircraft.json`, but not mesh files.
 
 ## Config (env var or `[kismet]` in config.ini)
 
