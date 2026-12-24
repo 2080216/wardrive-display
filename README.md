@@ -567,6 +567,21 @@ remembered across restarts (`radios.json`):
   passwordless `sudo systemctl` for the unit. Settings: `[radios] adsb_service`,
   `adsb_json`. Don't also run a Kismet SDR source on the same dongle.
 
+**Saved with the drive.** Kismet's logs hold WiFi and Bluetooth only, so
+`radiolog.py` saves these next to them, under the same kind of name:
+
+| File | What's in it |
+|---|---|
+| `NAME-DATE-TIME.aircraft.json` | Every aircraft heard, with its last known position, in readsb's format |
+| `NAME-DATE-TIME.mesh.json` | Mesh nodes heard over the air that reported a position, as WDGWars mesh records |
+| `NAME-DATE-TIME.radios.jsonl` | Every sighting, with where you were. For your own records, not for upload |
+
+They're saved every 10 seconds while the cards are on, and each card shows how
+many are saved. The mesh file leaves out your own node, nodes that only reached
+the radio through the internet (MQTT), and old entries in its saved node list.
+List any other nodes you own in `[radios] mesh_exclude`: their position can be
+your home. Nodes from the Cardputer LoRa bridge aren't saved.
+
 **uConsole AIO v2:** the SX1262 LoRa radio is shared by Meshtastic, MeshCore and
 Reticulum. `mesh-autoswitch` (a local helper on the uConsole, not part of this
 repo) hands it to `meshtasticd` when the dashboard connects on port 4404. When

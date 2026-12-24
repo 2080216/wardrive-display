@@ -235,6 +235,8 @@ def _user(b):
             u["short"] = v.decode(errors="replace")
         elif f == 5:
             u["hw"] = v
+        elif f == 7:
+            u["role"] = v
     return u
 
 
@@ -289,8 +291,12 @@ def _meshpacket(b):
             p["hop_limit"] = v
         elif f == 12:
             p["rssi"] = _i32(v)
+        elif f == 14:
+            p["via_mqtt"] = bool(v)
         elif f == 15:
             p["hop_start"] = v
+        elif f == 21:
+            p["transport"] = v
     return p
 
 
@@ -471,6 +477,8 @@ class MeshLink:
             d["id"] = u.get("id") or d.get("id") or f"!{num:08x}"
             d["long"] = u.get("long") or d.get("long", "")
             d["short"] = u.get("short") or d.get("short", "")
+            if u:
+                d["role"] = u.get("role", 0)  # protobuf leaves out 0 = CLIENT
             if n.get("pos"):
                 d["pos"] = n["pos"]
             if n.get("snr") is not None:
@@ -502,8 +510,14 @@ class MeshLink:
                     u = _user(data["payload"])
                     d["long"] = u.get("long") or d.get("long", "")
                     d["short"] = u.get("short") or d.get("short", "")
+                    d["role"] = u.get("role", 0)
             except (ValueError, struct.error):
                 pass
+            # Received over the air by this radio, for radiolog.py: it measured the
+            # signal, and the packet never crossed the internet (5-7 = MQTT/UDP/API).
+            if (p.get("rssi") or p.get("snr")) and not p.get("via_mqtt") and p.get("transport") not in (5, 6, 7):
+                d["rf"] = {"first": (d.get("rf") or {}).get("first", now), "last": now,
+                           "rssi": p.get("rssi"), "snr": p.get("snr"), "hops": hops}
             if p.get("rssi"):
                 d["rssi"] = p["rssi"]
                 d["snr"] = p.get("snr", d.get("snr"))

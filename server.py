@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -48,6 +49,7 @@ import drones
 import allowlist
 import footprint
 import daylog
+import radiolog
 import totals
 import rankings
 import tiles
@@ -1656,6 +1658,33 @@ def _footprint_scopes():
 
 FOOT = footprint.Footprint(_footprint_scopes)
 
+# Aircraft and mesh nodes, saved next to Kismet's logs (radiolog.py).
+def _supervise_rec():
+    try:
+        with open(SUPERVISE_FILE) as fh:
+            return json.load(fh) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _radiolog_folder():
+    return _supervise_rec().get("log_dir") or _footprint_scopes()["latest"][0][0]
+
+
+def _radiolog_name():  # same rule as bin/kismet-supervise.py
+    return re.sub(r"[^A-Za-z0-9_-]+", "-",
+                  _site_opt("capture", "device_name") or socket.gethostname()).strip("-") or "Kismet"
+
+
+def _radiolog_gps():
+    g = _fox_gps()
+    return (g["lat"], g["lon"]) if g["fix"] and g["lat"] is not None else None
+
+
+RADIOS.log = radiolog.RadioLog(_radiolog_folder, _radiolog_name, lambda: _supervise_rec().get("started"),
+                               _radiolog_gps, clock_offset,
+                               radiolog.parse_ids(_site_opt("radios", "mesh_exclude")))
+
 # Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
 # display's own daily record (totals.py, daylog.py). Own thread, started on the first /api/totals request.
 TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded") + DAYLOG.files())
@@ -2208,6 +2237,8 @@ def main():
     load_track()
     DAYLOG.start()
     atexit.register(DAYLOG.flush)
+    RADIOS.log.start(lambda: RADIOS.mesh if RADIOS.lora_on() else None)
+    atexit.register(RADIOS.log.flush)
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     threading.Thread(target=watch_scan_loop, daemon=True).start()
