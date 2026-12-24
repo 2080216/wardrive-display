@@ -51,6 +51,7 @@ import footprint
 import daylog
 import radiolog
 import wdgupload
+import csvupload
 import battery
 import totals
 import rankings
@@ -1717,11 +1718,44 @@ RADIOS.log = radiolog.RadioLog(_radiolog_folder, _radiolog_name, lambda: _superv
 
 BATTERY = battery.Battery()   # shown with the time in full screen
 
-# "Upload" button: these logs to WDGWars, only when pressed (wdgupload.py).
-WDGUP = wdgupload.Uploader(lambda: [_radiolog_folder(), *_footprint_scopes()["latest"][0]],
-                           lambda: (RANKINGS.creds.get("wdgwars") or ("",))[0],
-                           os.path.join(HERE, "wdgwars-uploads.json"),
-                           done=RANKINGS.request_refresh)
+# "Upload" button: these logs to WDGWars / WiGLE / Wardrift, only when pressed
+# (wdgupload.py, csvupload.py). Wardrift uploads need an API key of their own; the
+# login in [wardrift] only reads the standings.
+_wardrift_key = {"value": _site_opt("wardrift", "api_key")}
+
+
+def set_wardrift_key(key):
+    """Checks the key with Wardrift, then saves it ("" removes it). Returns (ok, message)."""
+    if key:
+        if not re.fullmatch(r"[!-~]{1,300}", key):
+            return False, "that doesn't look like an API key"
+        ok, msg = csvupload.check_wardrift_key(key)
+        if not ok:
+            return False, msg
+    try:
+        save_site_config("wardrift", {"api_key": key})
+    except OSError as e:
+        return False, f"could not write config.ini ({e.strerror})"
+    _wardrift_key["value"] = key
+    return True, "saved" if key else "removed"
+
+
+def _wigle_key():
+    c = RANKINGS.creds.get("wigle") or ()
+    return ":".join(c) if c and all(c) else ""
+
+
+def _uploader(cls, site, key):
+    return cls(lambda: [_radiolog_folder(), *_footprint_scopes()["latest"][0]], key,
+               os.path.join(HERE, f"{site}-uploads.json"), done=RANKINGS.request_refresh)
+
+
+UPLOADERS = {
+    "wdgwars": _uploader(wdgupload.Uploader, "wdgwars", lambda: (RANKINGS.creds.get("wdgwars") or ("",))[0]),
+    "wigle": _uploader(csvupload.WigleUploader, "wigle", _wigle_key),
+    "wardrift": _uploader(csvupload.WardriftUploader, "wardrift", lambda: _wardrift_key["value"]),
+}
+UPLOAD_PATHS = {f"/api/{site}/upload": up for site, up in UPLOADERS.items()}
 
 # Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
 # display's own daily record (totals.py, daylog.py). Own thread, started on the first /api/totals request.
@@ -1914,6 +1948,8 @@ class Handler(BaseHTTPRequestHandler):
             site = str(body.get("site") or "")
             if self.path.endswith("/remove"):
                 ok, msg = RANKINGS.clear_credentials(site)
+                if ok and site == "wardrift" and _wardrift_key["value"]:
+                    ok, msg = set_wardrift_key("")   # "Remove account" forgets the upload key too
             else:
                 ok, msg = RANKINGS.set_credentials(site, body.get("values") or {})
             self._send(200, json.dumps({"ok": ok, "message": msg}))
@@ -1938,12 +1974,20 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"Kismet error ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
-        elif self.path == "/api/wdgwars/upload":
+        elif self.path == "/api/wardrift/key":
+            body = self._local_json()
+            if body is None:
+                return
+            key = str((body.get("values") or {}).get("api_key") or "").strip()
+            ok, msg = set_wardrift_key(key) if key else (False, "API key is required")
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path in UPLOAD_PATHS:
             body = self._local_json()   # sends your logs out: only from this computer
             if body is None:
                 return
             RADIOS.log.flush()          # up to the last second
-            ok, msg = WDGUP.start(body.get("files"), body.get("aircraft") is True, body.get("mesh") is True)
+            ok, msg = UPLOAD_PATHS[self.path].start(body.get("files"), body.get("aircraft") is True,
+                                                    body.get("mesh") is True)
             self._send(200, json.dumps({"ok": ok, "message": msg}))
         elif self.path == "/api/adapters/bands":
             body = self._local_json()
@@ -2236,8 +2280,8 @@ class Handler(BaseHTTPRequestHandler):
                     r.update(can_toggle=False, note="SDR in use by adsb")
             body["adapters"] += extra
             self._send(200, json.dumps(body))
-        elif self.path == "/api/wdgwars/upload":
-            self._send(200, json.dumps(dict(WDGUP.status(), local=self._is_local())))
+        elif self.path in UPLOAD_PATHS:
+            self._send(200, json.dumps(dict(UPLOAD_PATHS[self.path].status(), local=self._is_local())))
         elif self.path.startswith("/api/rankings"):
             self._send(200, json.dumps(RANKINGS.snapshot()))
         elif self.path.startswith("/api/drives"):
