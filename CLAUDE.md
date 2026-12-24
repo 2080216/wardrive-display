@@ -65,7 +65,8 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `watchlist.py` | Flags surveillance/pentest gear + trackers (AirTag, Flipper, Flock…) from Kismet's parsed BLE fields / OUIs. Signatures from Quartermaster's Recon. |
 | `allowlist.py` | User whitelist (MAC-keyed). Each entry has a mode: `ignore` (skipped by all detections; `contains()`) or `mute` (still flagged, but the frontend raises no pop-up/sound). `/api/whitelist` takes one `mac` or a `macs` list. |
 | `footprint.py` | Device footprint: every sighting of one MAC (time, place, signal) searched from your own WigleCSV logs via mmap, no index. Scopes `latest` (logs directly in Kismet's log folder) and `uploaded` (`~/WARDRIVES/uploaded`, recursive); `/api/footprint?mac=&scope=`. Split/merged copies de-duplicated. |
-| `totals.py` | Per-day + all-time unique WiFi/Bluetooth counts from the same WigleCSV logs as `footprint.py` (UTC log times bucketed to local days). Own low-priority thread, started on the first `/api/totals`; each file parsed once and re-read only when it changes. The big tile numbers stay the live per-drive tally. |
+| `totals.py` | Per-day + all-time unique WiFi/Bluetooth counts from the same WigleCSV logs as `footprint.py` plus `daylog.py`'s files (UTC log times bucketed to local days). Own low-priority thread, started on the first `/api/totals`; each file parsed once and re-read only when it changes. The big tile numbers stay the live per-drive tally. |
+| `daylog.py` | The display's own per-day record, `days/YYYY-MM-DD.daylog` (git-ignored): append-only, each device once per day + miles, fsynced every 5 s from its own thread so a power cut loses seconds. Fed by `tally_update()` and the odometer, merged by `totals.py`. Days follow GPS time when the system clock is off by > 2 min. `python3 daylog.py import *.kismet` backfills older days. |
 | `drones.py` | Drone/UAV spotting from Kismet's Remote ID / DroneID records. |
 | `gpsd_sky.py` | Satellite sky view read straight from gpsd (own thread). |
 | `lora.py` | LoRa/mesh nodes pulled from a Cardputer Quartermaster `lora_bridge`. |
@@ -113,7 +114,7 @@ and at session end the supervisor combines the drive's split logs with
 - **Config:** `config.ini` next to `server.py` (copy `config.example.ini`), or
   the equivalent env vars. `config.ini` is git-ignored (it holds secrets).
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
-  `state.json`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
+  `state.json`, `days/`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
   `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
   `radios.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
   result; `server.py` reads it to show restarts and data gaps).
