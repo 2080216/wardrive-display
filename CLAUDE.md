@@ -58,7 +58,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 
 | Module | Responsibility |
 |---|---|
-| `adapters.py` | Capture adapters (WiFi/BT/SDR): merges a local sysfs+`iw` scan with Kismet's source list; the Adapters strip. |
+| `adapters.py` | Capture adapters (WiFi/BT/SDR): merges a local sysfs+`iw` scan with Kismet's source list; the Adapters strip. Per-card 2.4/5/6 GHz choice (`/api/adapters/bands`, saved by adapter id in `adapter-bands.json`) feeds `source_definition()` and is applied live with `set_channel.cmd` (no helper restart); `sync_bands()` re-applies it after Kismet re-opens a source. |
 | `netinfo.py` | One WiFi network in depth: details, live signal, clients, channel neighbours, radio channel-lock. Kismet accessed via injected get/post fns (testable without a server). |
 | `rankings.py` | WiGLE / WDGWars / Wardrift standings, own thread, each site optional. |
 | `threats.py` | Relays Kismet WIDS alerts + a dashboard-side beacon-flood heuristic. |
@@ -74,6 +74,8 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `foxhunt.py` | Foxhunt window (`foxhunt.html`, `/api/foxhunt/*`): signal list strongest-first + camera/phone/drone tags on top of `watchlist`, RSSI distance, GPS signal-gradient direction, receive-only Meshtastic local-API client (hand-decoded protobufs). Own thread; queries only while the page is open. `/api/foxhunt/info` is the device-lookup panel (one Kismet by-mac query, decoded). `foxhunt.html?track=<MAC>` opens with that device hunted/looked up. |
 | `radios.py` | Non-Kismet radios on the Adapters strip: receive-only LoRa mesh scan (foxhunt `MeshLink` via mesh-autoswitch `tcp:127.0.0.1:4404` → feeds the LoRa list/map) and ADS-B (`sudo -n systemctl start/stop readsb`, reads `aircraft.json` → `/api/adsb`, map). Cards named `lora` / `adsb`, `extra: true`; state in git-ignored `radios.json`. |
 | `radiolog.py` | Saves aircraft + over-the-air mesh nodes to `<log dir>/NAME-STAMP.{aircraft.json,mesh.json,radios.jsonl}` (10 s atomic rewrites, own thread; new files per Kismet session). Fed by `radios.py` and `MeshLink` `rf` entries (never MQTT or the stored node DB). |
+| `battery.py` | Battery level for the full-screen clock/battery (`.hud` in `index.html`; `battery` in `/api/stats`): uconsole-powerguard's file, the X1201 board, or sysfs. Own thread. |
+| `wdgupload.py` | The **Upload** button (`/api/wdgwars/upload`, POST local-only): WigleCSV logs to `/api/v2/upload-csv`, aircraft + mesh to the HMAC-signed `/endpoint/upload/`. User-pressed only, own thread, never automatic. Sent state per API key in `wdgwars-uploads.json` (CSV byte offsets, ICAO / node ids). |
 | `aircraftdb.py` | Offline ICAO-hex lookup (registration, type, operator from callsign, country, military) from tar1090's gzipped JSON db + plain-language readsb codes. Used by `radios.py` for the list and `/api/adsb/info?hex=` (aircraft detail window). |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
 | `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |
@@ -116,8 +118,8 @@ and at session end the supervisor combines the drive's split logs with
   the equivalent env vars. `config.ini` is git-ignored (it holds secrets).
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
   `state.json`, `days/`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
-  `ap-hold.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
-  `radios.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
+  `ap-hold.json`, `adapter-bands.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
+  `radios.json`, `wdgwars-uploads.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
   result; `server.py` reads it to show restarts and data gaps).
 
 ## Git
