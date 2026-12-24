@@ -31,8 +31,8 @@ cleanup() {
   if [ -n "$disp_pid" ] && [ "${WARDRIVE_KEEP_WINDOW:-0}" != "1" ]; then
     pkill -f -- "--user-data-dir=$APP_PROFILE" 2>/dev/null || true
   fi
-  # The konsole window closes by itself after a normal stop. If Kismet failed or
-  # ended within seconds of starting, keep it open so the reason can be read.
+  # The konsole window closes by itself after a normal stop. If Kismet reported
+  # an error, keep it open so the reason can be read.
   if [ -n "$problem" ] && [ -t 0 ] && [ -n "${KONSOLE_VERSION:-}" ]; then
     echo
     read -rp "[!] $problem Press Enter to close." || true
@@ -94,10 +94,8 @@ else
   # config.ini [capture]; see config.example.ini.
   echo "[*] Starting supervised Kismet as $USER (logs -> $WARDIR)"
   trap ':' INT TERM  # Ctrl-C goes to the supervisor + Kismet; this script just waits
-  began=$SECONDS
   python3 "$PROJECT/bin/kismet-supervise.py"
   rc=$?
-  if [ "$rc" -ne 0 ]; then problem="Kismet's supervisor failed (code $rc)."
-  elif [ $((SECONDS - began)) -lt 10 ]; then problem="Kismet stopped right after starting."; fi
+  [ "$rc" -eq 0 ] || problem="Kismet ended with an error (code $rc)."
   trap - INT TERM
 fi
