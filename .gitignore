@@ -1,5 +1,7 @@
 config.ini
 state.json
+state.json.tmp
+days/
 __pycache__/
 *.pyc
 drives.csv

@@ -672,9 +672,9 @@
   .pintag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.06em;color:var(--accent,var(--wifi));margin-right:6px;vertical-align:1px}
   .bttable tr.clpick{cursor:pointer}
   /* Per-day totals (from the logs) */
-  .daytot{all:unset;position:relative;z-index:1;display:inline-block;cursor:pointer;color:var(--dim);font-size:12px;margin:4px 0 2px;
+  .daytot{all:unset;position:relative;z-index:1;display:inline-block;cursor:pointer;color:var(--ink);font-size:15px;margin:4px 0 2px;
           font-variant-numeric:tabular-nums;border-radius:6px;padding:1px 4px;margin-left:-4px}
-  .daytot b{color:var(--ink);font-weight:700}
+  .daytot b{color:var(--ink);font-weight:800;font-size:19px}
   .daytot:hover,.daytot:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
   dialog.daydlg{--accent:var(--wifi);width:min(620px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
   .daytable td.n,.daytable th.n{text-align:right;font-variant-numeric:tabular-nums}
@@ -751,7 +751,7 @@
       <div class="sigbg" id="wifiSig" aria-hidden="true"></div>
       <div class="label"><span class="ic"></span>WiFi Networks</div>
       <div><span class="num" id="wifi">0</span></div>
-      <button class="daytot" id="wifiDays" title="Unique WiFi networks per day and all-time, counted from your logs (latest run + ~/WARDRIVES/uploaded)">Today <b>…</b> · All-time <b>…</b> 📅</button>
+      <button class="daytot" id="wifiDays" title="Unique WiFi networks per day and all-time, from the saved daily record and your logs">Today <b>…</b> · All-time <b>…</b> 📅</button>
       <div class="foot"><span id="wifiFoot">access points</span><span class="more">View list ›</span></div>
     </div>
     <div class="tile bt click" id="btTile" role="button" tabindex="0" aria-haspopup="dialog"
@@ -777,7 +777,7 @@
       </div>
       <div class="label"><span class="ic"></span>Bluetooth Found</div>
       <div><span class="num" id="bt">0</span></div>
-      <button class="daytot" id="btDays" title="Unique Bluetooth devices per day and all-time, counted from your logs (latest run + ~/WARDRIVES/uploaded)">Today <b>…</b> · All-time <b>…</b> 📅</button>
+      <button class="daytot" id="btDays" title="Unique Bluetooth devices per day and all-time, from the saved daily record and your logs">Today <b>…</b> · All-time <b>…</b> 📅</button>
       <div class="foot"><span id="btFoot">BLE + classic</span><span class="more">View list ›</span></div>
     </div>
     <div class="tile miles short click" id="milesTile" role="button" tabindex="0" aria-haspopup="dialog"
@@ -793,7 +793,7 @@
         <span class="num" id="miles">0.0</span>
         <span class="mph"><b class="mphnum" id="speed">0</b><span class="mphlbl">mph now</span></span>
       </div>
-      <div class="submi"><b id="milesTotal">0.0</b> mi total · all drives</div>
+      <div class="submi"><b id="milesToday">–</b> mi today · <b id="milesTotal">0.0</b> mi total</div>
       <div class="foot"><span class="more">View map ›</span></div>
     </div>
     <div class="tile gps short click" id="gpsTile" role="button" tabindex="0" aria-haspopup="dialog"
@@ -958,7 +958,7 @@
       <span class="cnt" id="daySub"></span>
       <button class="xbtn" id="dayClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="dayBody"></div>
-    <div class="btfoot">Unique devices counted from your own WigleCSV logs: the drive in progress (~/WARDRIVES) plus every finished log in ~/WARDRIVES/uploaded. Each MAC counts once per day; <b>new</b> = seen that day for the first time ever. Split/merged copies of a log count once. Days are local time. The big tile number is still the live count for this drive.</div>
+    <div class="btfoot">Unique devices from the daily record this display saves every few seconds (it survives the power going out), plus your WigleCSV logs in ~/WARDRIVES and ~/WARDRIVES/uploaded. Each MAC counts once per day; <b>new</b> = seen that day for the first time ever. Split/merged copies of a log count once. Days are local time. The big tile number is still the live count for this drive.</div>
   </dialog>
   <dialog class="btdlg fpdlg" id="fpDlg" aria-labelledby="fpTitle">
     <div class="bthead"><div class="row1"><h2 id="fpTitle">FOOTPRINT</h2>
@@ -3133,6 +3133,7 @@ async function loadTotals(){
 function renderTotals(){
   const r = TOT.res; if(!r) return;
   const today = (r.days || []).find(d => d.day === localDay()) || {};
+  if(r.ok) $("milesToday").textContent = (today.miles || 0).toFixed(1);
   for(const [id, k] of [["wifiDays","wifi"], ["btDays","bluetooth"]]){
     const el = $(id);
     el.innerHTML = r.ok ? `Today <b>${fmt(today[k] || 0)}</b> · All-time <b>${fmt((r.all || {})[k] || 0)}</b> 📅`
@@ -3144,15 +3145,16 @@ function renderDays(){
   if(!r || !r.ok){ body.innerHTML = `<div class="btempty">${r && r.error ? "Couldn't read the logs: " + esc(r.error) : "Counting your logs… (about 10 seconds the first time)"}</div>`; return; }
   const a = r.all || {}, days = r.days || [], today = localDay();
   $("daySub").textContent = `${fmt(a.days || 0)} days · ${fmt(r.files || 0)} logs`;
-  if(!days.length){ body.innerHTML = `<div class="btempty">No WigleCSV logs found.</div>`; return; }
+  if(!days.length){ body.innerHTML = `<div class="btempty">Nothing recorded yet.</div>`; return; }
   const maxW = Math.max(1, ...days.map(d => d.wifi)), maxB = Math.max(1, ...days.map(d => d.bluetooth));
   const cell = (n, nw, max, col) => `<td class="n">${fmt(n)} <small>(${fmt(nw)} new)</small><span class="daybar" style="width:${Math.max(2, n / max * 100)}%;background:${col}"></span></td>`;
   const dname = d => { const t = new Date(d + "T12:00:00"); return t.toLocaleDateString(undefined, {weekday:"short", month:"short", day:"numeric"}); };
-  body.innerHTML = `<table class="bttable daytable"><thead><tr><th>Day</th><th class="n">WiFi networks</th><th class="n">Bluetooth</th><th class="n">BLE / classic</th></tr></thead><tbody>
+  body.innerHTML = `<table class="bttable daytable"><thead><tr><th>Day</th><th class="n">WiFi networks</th><th class="n">Bluetooth</th><th class="n">BLE / classic</th><th class="n">Miles</th></tr></thead><tbody>
     ${days.map(d => `<tr class="${d.day === today ? "today" : ""}"><td>${esc(dname(d.day))}${d.day === today ? " · today" : ""}</td>
       ${cell(d.wifi, d.new_wifi, maxW, "var(--wifi)")}${cell(d.bluetooth, d.new_bluetooth, maxB, "var(--bt)")}
-      <td class="n"><small>${fmt(d.ble)} / ${fmt(d.bt)}</small></td></tr>`).join("")}
-    <tr class="tot"><td>All-time (unique)</td><td class="n">${fmt(a.wifi || 0)}</td><td class="n">${fmt(a.bluetooth || 0)}</td><td class="n"><small>${fmt(a.ble || 0)} / ${fmt(a.bt || 0)}</small></td></tr>
+      <td class="n"><small>${fmt(d.ble)} / ${fmt(d.bt)}</small></td>
+      <td class="n">${d.miles == null ? "–" : d.miles.toFixed(1)}</td></tr>`).join("")}
+    <tr class="tot"><td>All-time (unique)</td><td class="n">${fmt(a.wifi || 0)}</td><td class="n">${fmt(a.bluetooth || 0)}</td><td class="n"><small>${fmt(a.ble || 0)} / ${fmt(a.bt || 0)}</small></td><td></td></tr>
   </tbody></table>`;
 }
 function openDays(ev){

@@ -47,6 +47,7 @@ import threats
 import drones
 import allowlist
 import footprint
+import daylog
 import totals
 import rankings
 import tiles
@@ -665,12 +666,26 @@ def load_state():
     _drive_start_miles = 0.0
 
 
+_state_saved = None
+_state_lock = threading.Lock()
+
+
 def save_state():
-    try:
-        with open(STATE_FILE, "w") as fh:
-            json.dump({"total_miles": state["total_miles"]}, fh)
-    except Exception:
-        pass
+    """Write the lifetime miles when they changed. Via a temp file: rewriting
+    state.json in place left it empty if the power went out at that moment."""
+    global _state_saved
+    with _state_lock:
+        total = state["total_miles"]
+        if total == _state_saved:
+            return
+        try:
+            tmp = STATE_FILE + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump({"total_miles": total}, fh)
+            os.replace(tmp, STATE_FILE)
+            _state_saved = total
+        except Exception:
+            pass
 
 
 # ---------------------------------------------------------------------------
@@ -785,6 +800,7 @@ def _gap_end(lat, lon, active):
             gap["miles"] = round(d, 3)
             state["miles"] = round(state["miles"] + d, 3)
             state["total_miles"] = round(state["total_miles"] + d, 3)
+            DAYLOG.add_miles(d, end + clock_offset())
     _last_point = None
     track["break"] = True     # the route line stops and restarts across the gap
     track["gaps"].append(gap)
@@ -1434,6 +1450,24 @@ _TALLY_VIEWS = {
 _tally = {k: set() for k in _TALLY_VIEWS}
 _tally_since = 0  # unix ts; 0 = fetch everything Kismet has (first poll)
 
+# The same devices, per day and on disk, so a power cut doesn't lose them.
+DAYLOG = daylog.DayLog()
+
+
+def clock_offset():
+    """Seconds to add to this machine's clock to get GPS time; 0 when they agree
+    or there's no fix. A Pi that lost power with no internet boots with an old
+    clock, which would file the drive under the wrong day."""
+    with SKY.lock:
+        when, at, mode = SKY.tpv.get("time"), SKY.tpv_time, SKY.mode
+    if mode < 2 or not when or time.time() - at > gpsd_sky.STALE_AFTER:
+        return 0.0
+    try:
+        gps = datetime.datetime.fromisoformat(when.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, ValueError):
+        return 0.0
+    return gps - at if abs(gps - at) > 120 else 0.0
+
 
 def tally_update():
     """Add devices Kismet updated since the last call to the drive tally.
@@ -1446,12 +1480,22 @@ def tally_update():
         try:
             rows = json.loads(kismet_post(
                 f"/devices/views/{view}/last-time/{_tally_since}/devices.json",
-                {"fields": [["kismet.device.base.macaddr", "mac"]]}, timeout=8) or "[]")
+                {"fields": [["kismet.device.base.macaddr", "mac"],
+                            ["kismet.device.base.last_time", "last"],
+                            ["kismet.device.base.type", "type"]]}, timeout=8) or "[]")
         except RuntimeError as e:
             if "not reachable" in str(e) or "connection lost" in str(e) or "busy" in str(e):
                 raise
             rows = []  # view absent (e.g. no BTLE source) -- not an error
-        fresh[key] = {r["mac"] for r in rows if isinstance(r, dict) and r.get("mac")}
+        rows = [r for r in rows if isinstance(r, dict) and r.get("mac")]
+        fresh[key] = {r["mac"] for r in rows}
+        if key == "wifi":
+            continue  # clients and other radios aren't in the daily totals
+        off = clock_offset()
+        for r in rows:
+            kind = ("wifi" if key == "ap" else
+                    "ble" if key == "ble" or str(r.get("type") or "").startswith("BTLE") else "bt")
+            DAYLOG.add(kind, r["mac"], (r.get("last") or started) + off)
     for key, macs in fresh.items():
         _tally[key] |= macs
     # Small overlap so a device updated right at the boundary isn't missed.
@@ -1560,6 +1604,7 @@ def poll_loop():
                         if 0.00124 < d < 0.5:
                             state["miles"] = round(state["miles"] + d, 3)
                             state["total_miles"] = round(state["total_miles"] + d, 3)
+                            DAYLOG.add_miles(d, time.time() + clock_offset())
                         _last_point = (lat, lon)
                     if moving or track["break"]:
                         track_add(lat, lon)  # parked: one point, no drift scribble
@@ -1611,9 +1656,9 @@ def _footprint_scopes():
 
 FOOT = footprint.Footprint(_footprint_scopes)
 
-# Per-day / all-time unique WiFi + Bluetooth counts from the same logs
-# (totals.py). Own thread, started on the first /api/totals request.
-TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded"))
+# Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
+# display's own daily record (totals.py, daylog.py). Own thread, started on the first /api/totals request.
+TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded") + DAYLOG.files())
 _totals_started = threading.Lock()
 
 
@@ -2161,6 +2206,8 @@ def main():
     global _server
     load_state()
     load_track()
+    DAYLOG.start()
+    atexit.register(DAYLOG.flush)
     t = threading.Thread(target=poll_loop, daemon=True)
     t.start()
     threading.Thread(target=watch_scan_loop, daemon=True).start()

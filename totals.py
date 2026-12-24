@@ -6,7 +6,9 @@ the same folders as the footprint search: the Kismet log folder (the drive in
 progress) and ~/WARDRIVES/uploaded (finished logs, recursive) -- and
 counts each MAC once per day and once overall, split into WiFi networks, BLE
 and classic Bluetooth. Split/merged copies of a log contain the same MACs, so
-they don't inflate anything.
+they don't inflate anything. The display's own daily record (daylog.py) is merged
+in the same way: it covers machines where Kismet writes no WigleCSV and drives
+that ended in a power cut, and it is where the miles per day come from.
 
 Runs in its own thread. Each file is parsed once and its result kept until the
 file's size or mtime changes, so only the live logs are re-read as they grow.
@@ -18,6 +20,8 @@ import os
 import re
 import threading
 import time
+
+import daylog
 
 # ",<date> hh:mm:ss," -- the FirstSeen column (an SSID may hold commas, so the
 # column index isn't fixed; anchor on the timestamp instead).
@@ -70,7 +74,7 @@ def _parse(path):
 
 class Totals:
     def __init__(self, files_fn):
-        """files_fn() -> list of WigleCSV paths to count."""
+        """files_fn() -> list of WigleCSV and .daylog paths to count."""
         self._files_fn = files_fn
         self._cache = {}        # realpath -> ((size, mtime), days)
         self._result = {"ok": False, "scanning": True, "days": [], "all": {}}
@@ -118,7 +122,7 @@ class Totals:
             if hit and hit[0] == sig:
                 continue
             try:
-                self._cache[rp] = (sig, _parse(rp))
+                self._cache[rp] = (sig, (daylog.parse if rp.endswith(daylog.EXT) else _parse)(rp))
                 changed = True
             except OSError:
                 pass
@@ -128,11 +132,15 @@ class Totals:
         if not changed and self._result.get("ok"):
             return
         # Merge every file: unique MACs per day, and the day each MAC was first seen.
-        per_day, first = {}, {"wifi": {}, "ble": {}, "bt": {}}
+        per_day, miles, first = {}, {}, {"wifi": {}, "ble": {}, "bt": {}}
         for _, days in self._cache.values():
             for day, kinds in days.items():
                 agg = per_day.setdefault(day, {"wifi": set(), "ble": set(), "bt": set()})
+                if "miles" in kinds:
+                    miles[day] = miles.get(day, 0.0) + kinds["miles"]
                 for k, macs in kinds.items():
+                    if k == "miles":
+                        continue
                     agg[k] |= macs
                     f = first[k]
                     for mac in macs:
@@ -151,11 +159,13 @@ class Totals:
             a, n = per_day[day], new.get(day, {"wifi": 0, "bluetooth": 0})
             out_days.append({"day": day, "wifi": len(a["wifi"]), "ble": len(a["ble"]), "bt": len(a["bt"]),
                              "bluetooth": len(a["ble"] | a["bt"]),
-                             "new_wifi": n["wifi"], "new_bluetooth": n["bluetooth"]})
+                             "new_wifi": n["wifi"], "new_bluetooth": n["bluetooth"],
+                             # None = no miles recorded that day
+                             "miles": round(miles[day], 1) if day in miles else None})
         ble, bt = first["ble"], first["bt"]
         res = {"ok": True, "scanning": False, "days": out_days,
                "all": {"wifi": len(first["wifi"]), "ble": len(ble), "bt": len(bt),
                        "bluetooth": len(btf), "days": len(out_days)},
-               "files": len(paths), "updated": int(time.time()), "ms": round((time.time() - t0) * 1000)}
+               "files": sum(not p.endswith(daylog.EXT) for p in paths), "updated": int(time.time()), "ms": round((time.time() - t0) * 1000)}
         with self._lock:
             self._result = res
