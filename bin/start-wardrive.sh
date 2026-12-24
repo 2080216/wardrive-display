@@ -3,7 +3,7 @@
 #
 # Launched by the "Wardrive" desktop icon (in a konsole window) so the sudo
 # password prompt and Kismet console are visible. Closing the window stops the
-# display; Kismet stops when you quit it.
+# display and Kismet; stopping from the dashboard closes the window.
 set -u
 
 PROJECT="$HOME/Projects/wardrive-display"
@@ -18,6 +18,7 @@ URL="http://localhost:$PORT"
 APP_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/wardrive-display/app-window"
 
 disp_pid=""
+problem=""
 cleanup() {
   # Restore normal wifi on wlan0 (no-op unless our hotspot is actually up).
   "$PROJECT/bin/wifi-ap.sh" down 2>/dev/null || true
@@ -29,6 +30,12 @@ cleanup() {
   # first one's windows. Set WARDRIVE_KEEP_WINDOW=1 to leave them open.
   if [ -n "$disp_pid" ] && [ "${WARDRIVE_KEEP_WINDOW:-0}" != "1" ]; then
     pkill -f -- "--user-data-dir=$APP_PROFILE" 2>/dev/null || true
+  fi
+  # The konsole window closes by itself after a normal stop. If Kismet failed or
+  # ended within seconds of starting, keep it open so the reason can be read.
+  if [ -n "$problem" ] && [ -t 0 ] && [ -n "${KONSOLE_VERSION:-}" ]; then
+    echo
+    read -rp "[!] $problem Press Enter to close." || true
   fi
 }
 trap cleanup EXIT
@@ -87,6 +94,10 @@ else
   # config.ini [capture]; see config.example.ini.
   echo "[*] Starting supervised Kismet as $USER (logs -> $WARDIR)"
   trap ':' INT TERM  # Ctrl-C goes to the supervisor + Kismet; this script just waits
+  began=$SECONDS
   python3 "$PROJECT/bin/kismet-supervise.py"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then problem="Kismet's supervisor failed (code $rc)."
+  elif [ $((SECONDS - began)) -lt 10 ]; then problem="Kismet stopped right after starting."; fi
   trap - INT TERM
 fi
