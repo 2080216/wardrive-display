@@ -29,6 +29,7 @@ Standard library only.
 
 import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -87,7 +88,8 @@ def _systemctl(verb, unit):
     return True, ""
 
 
-def _rtlsdr_present():
+def _rtlsdr_count():
+    n = 0
     base = "/sys/bus/usb/devices"
     for d in os.listdir(base) if os.path.isdir(base) else []:
         try:
@@ -98,8 +100,12 @@ def _rtlsdr_present():
         except OSError:
             continue
         if (v, p) in SDR_USB_IDS:
-            return True
-    return False
+            n += 1
+    return n
+
+
+def _rtlsdr_present():
+    return _rtlsdr_count() > 0
 
 
 class Radios:
@@ -122,6 +128,7 @@ class Radios:
         self.adsb_started = 0.0
         self._adsb_thread = None
         self.adsb_hist = {}        # hex -> {"raw", "first", "last", "trail", "max_alt", "min_alt", "closest"}
+        self.log = None            # radiolog.RadioLog, set by server.py: saves what is heard
         self.acdb = aircraftdb.AircraftDB((opt("radios", "aircraft_db") or "").strip())
 
     # persistence -----------------------------------------------------------
@@ -214,7 +221,7 @@ class Radios:
         if not on:
             stat, cls = "off", ""
         elif st == "connected":
-            stat, cls = f"{nodes} nodes · {recent} in 15 min", "on"
+            stat, cls = f"{nodes} nodes · {recent} in 15 min" + self._saved(1), "on"
         elif st in ("reconnecting", "no radio") and self.mesh_where == f"tcp:{AUTOSWITCH[0]}:{AUTOSWITCH[1]}":
             # mesh-autoswitch refuses us while another mesh app is using the radio
             stat, cls = "radio in use by another mesh app — waiting", "warn"
@@ -258,9 +265,13 @@ class Radios:
                 with open(self.adsb_json) as f:
                     d = json.load(f)
                 rows = []
+                made = d.get("now")
+                fresh = isinstance(made, (int, float)) and abs(time.time() - made) < 30
                 for a in d.get("aircraft") or []:
                     if not isinstance(a, dict) or (a.get("seen") or 0) > ADSB_STALE:
                         continue
+                    if self.log and fresh:
+                        self.log.add_aircraft(a, made)
                     alt = a.get("alt_baro", a.get("altitude"))
                     h = self._remember(a) or {}
                     db = h.get("db") or {}
@@ -360,11 +371,15 @@ class Radios:
         elif not self.adsb["updated"]:
             stat, cls = "starting…", "warn"
         else:
-            stat, cls = f"{n} aircraft · {located} on map", "on"
+            stat, cls = f"{n} aircraft · {located} on map" + self._saved(0), "on"
         return {"name": "adsb", "kind": "sdr", "label": "ADS-B", "extra": True,
                 "driver": f"RTL-SDR · {self.adsb_unit} 1090 MHz", "present": True,
                 "active": on, "running": bool(running and self.adsb["updated"]),
                 "can_toggle": True, "stat": stat, "stat_cls": cls}
+
+    def _saved(self, i):
+        n = self.log.counts()[i] if self.log else 0
+        return f" · {n} saved" if n else ""
 
     # strip + toggle --------------------------------------------------------
     def rows(self):
@@ -378,6 +393,16 @@ class Radios:
         if self._avail[1] or self.want["adsb"]:
             out.append(self._adsb_row())
         return out
+
+    def holds_sdr(self, name):
+        """True if a Kismet SDR source (rtladsb-0, rtl433-0...) needs the dongle the
+        ADS-B card is using. Only one program can open a dongle: Kismet would fail
+        and retry every few seconds for good, and a source that never opened can't
+        be switched off again. readsb uses the first dongle; others are free."""
+        m = re.fullmatch(r"rtl[a-z0-9]*-(\w+)", name or "")
+        if not m or not self.want["adsb"]:
+            return False
+        return m.group(1) == "0" or _rtlsdr_count() < 2
 
     def owns(self, name):
         return name in ("lora", "adsb")

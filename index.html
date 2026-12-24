@@ -37,6 +37,20 @@
   .brand{display:flex;align-items:center;gap:10px}
   .brand h1{font-size:18px;font-weight:700;letter-spacing:.14em;text-transform:uppercase}
   .brand .sub{color:var(--dim);font-size:11px;letter-spacing:.1em}
+  /* time + battery, only in full screen (the desktop's taskbar is hidden then) */
+  .hud{display:none;align-items:center;gap:12px;margin-left:8px;font-size:19px;font-weight:600;letter-spacing:0;
+       white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--ink)}
+  body.fs .hud{display:flex}
+  .hud .bat{display:flex;align-items:center;gap:6px} .hud .bat[hidden]{display:none}
+  .hud svg{width:36px;height:19px;flex:none}
+  dialog .hud{font-size:16px;margin-left:auto} dialog .hud svg{width:30px;height:16px}
+  body.fs dialog .hud ~ .xbtn{margin-left:0}
+  body.fs header{position:sticky;top:0;z-index:20;background:var(--bg);margin:-16px -16px 0;padding:12px 16px 6px}
+  @media (max-width:900px){   /* the header wraps to several rows here: pin only the time and battery */
+    body.fs header{position:static;margin:0;padding:0}
+    body.fs header .hud{position:fixed;top:10px;right:10px;z-index:20;margin:0;padding:3px 9px;border-radius:9px;background:rgba(0,0,0,.82)}
+  }
+  @media (max-width:540px){ body.fs dialog .hud{display:none} body.fs dialog .hud ~ .xbtn{margin-left:auto} }   /* no room beside the title and close button */
   .status{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--dim)}
   .dot{width:10px;height:10px;border-radius:50%;background:var(--bad);box-shadow:0 0 10px var(--bad)}
   .dot.ok{background:var(--miles);box-shadow:0 0 10px var(--miles)}
@@ -394,6 +408,15 @@
   .ad .sig{gap:4px;margin-top:1px;font-size:9.5px;line-height:1.2}
   .ad .bars{height:9px;gap:1px} .ad .bars i{width:2.5px}
   .ad .sig span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  /* WiFi bands this adapter scans */
+  .bandrow{display:flex;gap:4px;margin-top:4px}
+  .bandbtn{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;max-width:46px;text-align:center;font-size:12px;
+           font-weight:700;line-height:20px;border-radius:6px;border:1px solid var(--edge);color:var(--dim)}
+  .bandbtn[aria-pressed=true]{color:var(--ink);border-color:var(--accent);
+           background:color-mix(in srgb,var(--accent) 28%,transparent)}
+  .bandbtn:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .bandbtn[disabled]{cursor:not-allowed;opacity:.35}
+  .bandbtn.none{text-decoration:line-through}
   .adnote{color:var(--dim);font-size:11px;align-self:center}
   /* sat out by the Kismet supervisor after a crash; rejoins on its own */
   .qbadge{color:var(--gps);border:1px solid color-mix(in srgb,var(--gps) 55%,transparent);
@@ -681,6 +704,15 @@
           font-variant-numeric:tabular-nums;border-radius:6px;padding:1px 4px;margin-left:-4px}
   .daytot b{color:var(--ink);font-weight:800;font-size:19px}
   .daytot:hover,.daytot:focus-visible{background:color-mix(in srgb,var(--ink) 8%,transparent);color:var(--ink)}
+  dialog.updlg{--accent:var(--miles);width:min(680px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
+  .uprow{display:flex;align-items:center;gap:10px;padding:9px 16px;border-bottom:1px solid var(--edge);font-size:14px}
+  label.uprow{cursor:pointer} .uprow input{width:18px;height:18px;flex:none;accent-color:var(--miles)}
+  .uprow .n{flex:1;min-width:0;overflow-wrap:anywhere} .uprow .n small{display:block;color:var(--dim);font-size:12px}
+  .uprow .v{color:var(--dim);white-space:nowrap;font-variant-numeric:tabular-nums}
+  .uprow.off{opacity:.6} .uprow.kind{font-weight:700} .uprow.file{padding-left:34px;font-size:13px}
+  .uprow.res.ok .m{color:var(--miles)} .uprow.res.bad .m{color:var(--bad)}
+  .upact{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:9px 16px;border-top:1px solid var(--edge)}
+  .upact span{flex:1;min-width:0;color:var(--dim);font-size:13px;overflow-wrap:anywhere}
   dialog.daydlg{--accent:var(--wifi);width:min(620px,calc(100vw - 32px));height:min(640px,calc(100dvh - 32px))}
   .daytable td.n,.daytable th.n{text-align:right;font-variant-numeric:tabular-nums}
   .daytable td.n small{color:var(--dim);font-size:11px;font-weight:500}
@@ -725,6 +757,7 @@
   <header>
     <div class="brand">
       <h1>Wardrive</h1><span class="sub" id="livetag">LIVE</span>
+      <span class="hud"><span class="tm"></span><span class="bat" hidden></span></span>
     </div>
     <div class="controls">
       <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="field hotspot">📶 AP</button>
@@ -825,6 +858,7 @@
     <span style="margin-left:auto;display:flex;gap:8px">
       <button id="logbtn">Log drive</button>
       <button id="reset">Reset miles</button>
+      <button id="upbtn" aria-haspopup="dialog" title="Send your WiFi, Bluetooth, aircraft and mesh finds to WDGWars">Upload</button>
       <button id="rankbtn" aria-haspopup="dialog">Rankings</button>
     </span>
   </div>
@@ -964,6 +998,14 @@
       <button class="xbtn" id="dayClose" aria-label="Close">×</button></div></div>
     <div class="btbody" id="dayBody"></div>
     <div class="btfoot">Unique devices from the daily record this display saves every few seconds (it survives the power going out), plus your WigleCSV logs in ~/WARDRIVES and ~/WARDRIVES/uploaded. Each MAC counts once per day; <b>new</b> = seen that day for the first time ever. Split/merged copies of a log count once. Days are local time. The big tile number is still the live count for this drive.</div>
+  </dialog>
+  <dialog class="btdlg updlg" id="upDlg" aria-labelledby="upTitle">
+    <div class="bthead"><div class="row1"><h2 id="upTitle">UPLOAD TO WDGWARS</h2>
+      <span class="cnt" id="upSub"></span>
+      <button class="xbtn" id="upClose" aria-label="Close">×</button></div></div>
+    <div class="btbody" id="upBody"></div>
+    <div class="upact"><span id="upMsg" role="status"></span><button id="upGo" disabled>Upload</button></div>
+    <div class="btfoot">Sent to wdgwars.pl under your account only when you press Upload. Logs hold the places you drove, including where a drive started. Only what hasn't been sent from here before is listed; files you uploaded by hand show up too, and WDGWars counts those as already known.</div>
   </dialog>
   <dialog class="btdlg fpdlg" id="fpDlg" aria-labelledby="fpTitle">
     <div class="bthead"><div class="row1"><h2 id="fpTitle">FOOTPRINT</h2>
@@ -1205,6 +1247,38 @@ $("stopbtn").onclick = async () => {
   setPausedUI(false);
 };
 
+// Time + battery in full screen (F11 or a kiosk). The battery is drawn like the
+// uConsole / pi16 taskbar icon: bolt = charging, plug = on mains, amber then red when low.
+const HUD = {bat:"", tm:""};
+function hudBattery(b){
+  let html = "", tip = "";
+  if(b){
+    const on = b.state === "battery", col = on && b.pct <= b.low ? "#ff4545" : on && b.pct <= b.warn ? "#ffb321" : "#2ecc70";
+    const sign = on ? "" : b.state === "charging" ? "M15.5 1L9 9H13L11.5 15L18 6.5H14Z"
+      : "M10.5 3h1.5v3h-1.5zM15 3h1.5v3H15zM9.5 6h8a4 4 0 0 1-8 0zM12.75 9h1.5v4h-1.5z";
+    html = `<svg viewBox="0 0 30 16" aria-hidden="true"><rect x=".75" y="1.75" width="25.5" height="12.5" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <rect x="27.5" y="5.5" width="2" height="5" fill="currentColor"/><rect x="2.5" y="3.5" width="${Math.max(22 * b.pct / 100, 1.5)}" height="9" fill="${col}"/>
+      ${sign ? `<path d="${sign}" fill="#fff" stroke="#0f1217" stroke-width="2" paint-order="stroke"/>` : ""}</svg>${b.pct}%`;
+    tip = (on ? "On battery" : b.state === "charging" ? "Charging" : "On mains power") + `, ${b.pct}%` + (b.hours != null ? ` · about ${b.hours} hours left` : "");
+  }
+  if(html === HUD.bat) return;
+  HUD.bat = html;
+  document.querySelectorAll(".hud .bat").forEach(e => { e.innerHTML = html; e.hidden = !b; e.title = tip; });
+}
+function hudTime(){
+  const t = new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+  if(t !== HUD.tm){ HUD.tm = t; document.querySelectorAll(".hud .tm").forEach(e => e.textContent = t); }
+}
+const fsQuery = matchMedia("(display-mode: fullscreen)");
+function hudShow(){
+  document.body.classList.toggle("fs", fsQuery.matches || !!document.fullscreenElement
+    || (innerWidth >= screen.width - 1 && innerHeight >= screen.height - 1));
+}
+// the pop-up windows cover the header, so each gets a copy beside its close button
+document.querySelectorAll("dialog .xbtn").forEach(x => x.before(document.querySelector("header .hud").cloneNode(true)));
+fsQuery.addEventListener("change", hudShow); addEventListener("resize", hudShow); document.addEventListener("fullscreenchange", hudShow);
+hudShow(); hudTime(); setInterval(hudTime, 1000);
+
 async function tick(){
   if(stopped) return;
   try{
@@ -1212,6 +1286,7 @@ async function tick(){
     const s = await r.json();
     const online = s.online;
     if(s.paused !== paused) setPausedUI(s.paused);
+    hudBattery(s.battery);
     setRemoteUI(!s.local);
     setApUI(s.ap);
     // Where other devices can open this dashboard (changes with the network)
@@ -2438,6 +2513,18 @@ function sigLine(a){
   return `<div class="sig" title="Best ${g.best} dBm / typical ${g.typical} dBm, from the ${fmt(g.heard)} devices heard in the last ${g.window}s">${bars}
     <span><b>${g.best}</b> / ${g.typical} dBm</span></div>`;
 }
+function bandRow(a){
+  if(!a.bands) return "";
+  const {supported, on} = a.bands;
+  return `<div class="bandrow" role="group" aria-label="WiFi bands ${esc(a.name)} scans">` + ["2.4","5","6"].map(b => {
+    const has = supported.includes(b), act = on.includes(b);
+    const tip = !has ? `${a.name} can't use ${b} GHz (not supported, or not allowed by its region setting)`
+      : act ? (on.length > 1 ? `Stop scanning ${b} GHz on ${a.name}` : `${a.name} only scans ${b} GHz. Turn another band on first to switch this off`)
+      : `Also scan ${b} GHz on ${a.name}` + (b === "6" ? " (many more channels, so each sweep takes longer)" : "");
+    return `<button class="bandbtn${has ? "" : " none"}" data-name="${esc(a.name)}" data-band="${b}" data-on="${esc(on.join(","))}"
+      aria-pressed="${act}" aria-label="${esc(tip)}" title="${esc(tip)}" ${has && !busyAd.has(a.name) ? "" : "disabled"}>${b}</button>`;
+  }).join("") + `</div>`;
+}
 async function loadAdapters(){
   let j;
   try{ j = await (await fetch("/api/adapters",{cache:"no-store"})).json(); }catch(e){ return; }
@@ -2449,6 +2536,7 @@ async function loadAdapters(){
               : a.active ? (a.error ? "bad" : a.running ? "on" : "") : "";
     const tip = a.extra ? (on ? `Stop the ${a.label} scan` : `Start the ${a.label} scan`)
               : a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
+                             : a.note === "SDR in use by adsb" ? "Only one program can use the SDR. Switch the adsb card off to use this one"
                              : "Start Kismet to activate adapters";
     const q = a.quarantine;
     const qtip = q ? `Kismet crashed after this adapter's capture failed${q.why ? ` (${q.why})` : ""}. ` +
@@ -2461,6 +2549,7 @@ async function loadAdapters(){
         <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${(a.kind==="sdr"||a.kind==="lora")&&a.label&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
         <div class="astat ${cls}" title="${esc(cls === "on" ? "capturing · " + text : text)}">${esc(text)}</div>
         ${sigLine(a)}
+        ${bandRow(a)}
       </div>
       <button class="switch${busyAd.has(a.name)?" busy":""}" role="switch" aria-checked="${on}"
         data-name="${esc(a.name)}" data-on="${on}" data-warn="${esc(a.kind==="wifi"&&a.monitor===false?a.note:"")}"
@@ -2485,9 +2574,25 @@ async function loadAdapters(){
     (list.length ? `<div class="adlist" style="--n:${list.length}">${cards}</div>` : "") +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
 }
+async function setBand(b){
+  const name = b.dataset.name, band = b.dataset.band, on = b.dataset.on.split(",").filter(Boolean);
+  const bands = on.includes(band) ? on.filter(x => x !== band) : [...on, band];
+  if(!bands.length){ adMsg = `${name}: keep at least one band on`; loadAdapters(); return; }
+  busyAd.add(name); adMsg = "";
+  document.querySelectorAll("#adapters .bandbtn").forEach(x => { if(x.dataset.name === name) x.disabled = true; });
+  let res;
+  try{ res = await postJSON("/api/adapters/bands", {name, bands}); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  busyAd.delete(name);
+  if(!res.ok) adMsg = `${name}: ${res.message || res.error || "failed"}`;
+  adOpen = true;  // keep the strip open while picking
+  loadAdapters();
+}
 $("adapters").addEventListener("click", async ev => {
   if(ev.target.closest(".adsum")){ adOpen = true; loadAdapters(); return; }
   if(ev.target.closest(".adhide")){ adOpen = false; loadAdapters(); return; }
+  const bb = ev.target.closest(".bandbtn");
+  if(bb){ if(!bb.disabled) setBand(bb); return; }
   const b = ev.target.closest(".switch"); if(!b || b.disabled) return;
   const name = b.dataset.name, turnOn = b.dataset.on !== "true";
   const why = [b.dataset.warn && `${name}: ${b.dataset.warn}.`,
@@ -2555,6 +2660,75 @@ async function postJSON(url, body){
   return r.json();
 }
 
+// --- Upload to WDGWars (wdgupload.py) --------------------------------------------
+const UP = {s:null, off:new Set(), timer:0, showJob:false};  // off: unticked rows ("k:aircraft", "f:<log>")
+const upSize = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + " kB" : (b / 1e6).toFixed(1) + " MB";
+function upPicked(){
+  const s = UP.s;
+  return {files: s.csv.filter(f => !UP.off.has("f:" + f.name)).map(f => f.name),
+          aircraft: !!s.aircraft.new && !UP.off.has("k:aircraft"), mesh: !!s.mesh.new && !UP.off.has("k:mesh")};
+}
+function renderUpload(){
+  const s = UP.s, go = $("upGo"), msg = $("upMsg"); if(!s) return;
+  const job = s.job, run = !!job && job.running;
+  $("upSub").textContent = run ? "uploading…" : "";
+  if(run || (job && UP.showJob)){
+    $("upBody").innerHTML = job.lines.map(l => `<div class="uprow res ${l.ok ? "ok" : "bad"}"><span class="m">${l.ok ? "✓" : "✕"}</span><span class="n">${esc(l.text)}</span></div>`).join("") +
+      (run ? `<div class="uprow off"><span class="m">…</span><span class="n">Sending ${esc(job.step)}</span></div>` : "") ||
+      `<div class="uprow off"><span class="n">There was nothing new to send.</span></div>`;
+    const bad = job.lines.filter(l => !l.ok).length;
+    msg.textContent = run ? "You can close this window; the upload keeps going while Wardrive runs."
+      : bad ? "Finished with problems. What wasn't accepted stays on the list." : "Finished.";
+    go.textContent = run ? "Uploading…" : "Back to list"; go.disabled = run;
+    return;
+  }
+  const box = (id, dis) => `<input type="checkbox" data-up="${esc(id)}" ${dis ? "disabled" : UP.off.has(id) ? "" : "checked"}>`;
+  const kind = (k, name, none) => {
+    const x = s[k], np = x.no_position;
+    const sub = [!x.new && (x.sent ? "nothing new since the last upload" : none),
+      np && `${fmt(np)} left out: no position received`].filter(Boolean).join(" · ");
+    return `<label class="uprow kind${x.new ? "" : " off"}">${box("k:" + k, !x.new)}<span class="n">${name}${sub ? `<small>${sub}</small>` : ""}</span><span class="v">${fmt(x.new)} new</span></label>`;
+  };
+  const on = s.csv.filter(f => !UP.off.has("f:" + f.name)).length;
+  $("upBody").innerHTML = kind("aircraft", "Aircraft (ADS-B)", "none saved yet") + kind("mesh", "Mesh nodes (LoRa)", "none heard over the air with a position yet") +
+    `<label class="uprow kind${s.csv.length ? "" : " off"}"><input type="checkbox" id="upAll" ${s.csv.length ? "" : "disabled"} ${on && on === s.csv.length ? "checked" : ""}>
+      <span class="n">WiFi + Bluetooth logs${s.csv.length ? "" : "<small>nothing new</small>"}</span><span class="v">${fmt(on)} of ${fmt(s.csv.length)} logs</span></label>` +
+    s.csv.map(f => `<label class="uprow file">${box("f:" + f.name)}<span class="n">${esc(f.name)}<small>${new Date(f.at * 1000).toLocaleString()}${f.partly ? " · only the rows added since the last upload" : ""}</small></span>
+      <span class="v">${fmt(f.rows)} rows · ${upSize(f.bytes)}</span></label>`).join("");
+  const all = $("upAll"); all.indeterminate = on > 0 && on < s.csv.length;
+  const p = upPicked();
+  if(!s.configured){
+    msg.textContent = "Add your WDGWars API key to upload.";
+    go.textContent = "Add API key"; go.disabled = !s.local;
+  } else {
+    msg.textContent = s.local ? "" : "Uploading only works from the computer running Wardrive.";
+    go.textContent = "Upload"; go.disabled = !s.local || !(p.files.length || p.aircraft || p.mesh);
+  }
+}
+async function loadUpload(){
+  clearTimeout(UP.timer);
+  try{ UP.s = await (await fetch("/api/wdgwars/upload", {cache:"no-store"})).json(); renderUpload(); }
+  catch(e){ $("upMsg").textContent = "Couldn't reach the dashboard server."; }
+  if($("upDlg").open && UP.s && UP.s.job && UP.s.job.running){ UP.showJob = true; UP.timer = setTimeout(loadUpload, 1000); }
+}
+$("upbtn").onclick = () => { UP.showJob = false; $("upMsg").textContent = "Looking through your logs…"; $("upDlg").showModal(); loadUpload(); };
+$("upClose").onclick = () => $("upDlg").close();
+$("upBody").addEventListener("change", ev => {
+  const t = ev.target;
+  if(t.id === "upAll") UP.s.csv.forEach(f => t.checked ? UP.off.delete("f:" + f.name) : UP.off.add("f:" + f.name));
+  else if(t.dataset.up) t.checked ? UP.off.delete(t.dataset.up) : UP.off.add(t.dataset.up);
+  renderUpload();
+});
+$("upGo").onclick = async () => {
+  if(UP.s && UP.s.job && UP.showJob){ UP.showJob = false; loadUpload(); return; }
+  if(!UP.s.configured){ await loadRankings(); if(SITES.wdgwars) openAccount(SITES.wdgwars); return; }
+  $("upGo").disabled = true;
+  let r;
+  try{ r = await postJSON("/api/wdgwars/upload", upPicked()); }catch(e){ r = {ok:false, message:"display server unreachable"}; }
+  if(!r.ok){ $("upMsg").textContent = "Not started: " + (r.message || r.error || "failed"); $("upGo").disabled = false; return; }
+  UP.showJob = true; loadUpload();
+};
+
 // --- Account dialog -----------------------------------------------------------
 const dlg = $("acctDlg");
 let dlgSite = null;
@@ -2584,7 +2758,7 @@ $("acctForm").addEventListener("submit", async ev => {
   let res;
   try{ res = await postJSON("/api/rankings/account", {site: dlgSite, values}); }
   catch(e){ res = {ok:false, message:"display server unreachable"}; }
-  if(res.ok){ dlg.close(); loadRankings(); return; }
+  if(res.ok){ dlg.close(); loadRankings(); if($("upDlg").open) loadUpload(); return; }
   $("acctErr").textContent = "Not saved: " + (res.message || "failed");
   $("acctSave").disabled = false;
   $("acctSave").textContent = "Save";
