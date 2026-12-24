@@ -866,10 +866,10 @@ class Foxhunt:
         with self._lock:
             t = dict(self._target) if self._target else None
             samples = list(self._samples)
-        if not t:
-            return {"target": None}
         g = self._gps() or {}
         me = {"lat": g.get("lat"), "lon": g.get("lon"), "fix": bool(g.get("fix")), "heading": g.get("heading")}
+        if not t:
+            return {"target": None, "me": me}  # the page shows GPS status before a target is picked
         now = time.time()
         rs = [s[3] for s in samples]
         cur = rs[-1] if rs else None
