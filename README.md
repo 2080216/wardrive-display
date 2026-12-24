@@ -86,12 +86,17 @@ capture going on **whatever adapters are plugged in and working**:
   after; the miles driven across it still count (straight line, so a slight
   under-count on a winding road). The supervisor records its runs in
   `supervise.json`, which the dashboard reads.
+- **Names logs after the device.** Every log starts with this machine's name
+  (`pi16-20261223-….wiglecsv`), so logs from several devices stay apart in one
+  folder. It is the hostname unless you set `device_name` under `[capture]`.
 - **Combines split logs.** Every restart opens new log files, so a drive with
   crashes ends as several WigleCSVs. When Kismet stops (Stop button, Ctrl-C,
   closing the window) the supervisor runs `bin/wigle-split.py` over just that
   drive's logs and writes one upload-ready set (25 MB parts) to
-  `~/WARDRIVES/merged/drive-<start time>/`. The original logs are left in
-  place. Turn it off with `auto_merge = false` under `[capture]`. If the
+  `~/WARDRIVES/merged/<device>-drive-<start time>/`. The original logs are left in
+  place. Repeat sightings of a device from the same spot are dropped (hours
+  parked would otherwise fill a part with a hundred networks); every network
+  is kept. Turn it off with `auto_merge = false` under `[capture]`. If the
   supervisor was killed before it could merge (power loss), run
   `python3 bin/kismet-supervise.py --merge-last`.
 
@@ -711,5 +716,11 @@ fetches now (at most once a minute). WiGLE ranks leave out WiGLE's
   jitter (<2 m) and glitch jumps. It's an odometer estimate, not survey-grade.
 - If the dashboard says *"Kismet auth failed"*, your user/pass is wrong or unset.
   *"Kismet not reachable"* means Kismet isn't running yet.
+- **Daily totals survive a power cut.** The *Today / All-time* line under the WiFi
+  and Bluetooth counts (click it for every day) comes from a record the display
+  saves to `days/` every 5 seconds: each device once per day, plus miles. If the
+  machine just loses power, the day carries on from there at the next start.
+  WigleCSV logs are merged in, never counted twice. To fill in days from before
+  this existed, from `.kismet` logs: `python3 daylog.py import ~/WARDRIVES/*.kismet`
 - Counts are Kismet's **live session** totals, matching what it's logging to the
   WiGLE CSV.
