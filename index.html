@@ -858,7 +858,7 @@
     <span style="margin-left:auto;display:flex;gap:8px">
       <button id="logbtn">Log drive</button>
       <button id="reset">Reset miles</button>
-      <button id="upbtn" aria-haspopup="dialog" title="Send your WiFi, Bluetooth, aircraft and mesh finds to WDGWars">Upload</button>
+      <button id="upbtn" aria-haspopup="dialog" title="Send your finds to WDGWars, WiGLE or Wardrift">Upload</button>
       <button id="rankbtn" aria-haspopup="dialog">Rankings</button>
     </span>
   </div>
@@ -1000,12 +1000,16 @@
     <div class="btfoot">Unique devices from the daily record this display saves every few seconds (it survives the power going out), plus your WigleCSV logs in ~/WARDRIVES and ~/WARDRIVES/uploaded. Each MAC counts once per day; <b>new</b> = seen that day for the first time ever. Split/merged copies of a log count once. Days are local time. The big tile number is still the live count for this drive.</div>
   </dialog>
   <dialog class="btdlg updlg" id="upDlg" aria-labelledby="upTitle">
-    <div class="bthead"><div class="row1"><h2 id="upTitle">UPLOAD TO WDGWARS</h2>
+    <div class="bthead"><div class="row1"><h2 id="upTitle">UPLOAD</h2>
       <span class="cnt" id="upSub"></span>
-      <button class="xbtn" id="upClose" aria-label="Close">×</button></div></div>
+      <button class="xbtn" id="upClose" aria-label="Close">×</button></div>
+      <div class="fchips" id="upSites" role="group" aria-label="Upload to">
+        <button class="fchip" data-s="wdgwars" aria-pressed="true">WDGWars</button>
+        <button class="fchip" data-s="wigle" aria-pressed="false">WiGLE</button>
+        <button class="fchip" data-s="wardrift" aria-pressed="false">Wardrift</button></div></div>
     <div class="btbody" id="upBody"></div>
-    <div class="upact"><span id="upMsg" role="status"></span><button id="upGo" disabled>Upload</button></div>
-    <div class="btfoot">Sent to wdgwars.pl under your account only when you press Upload. Logs hold the places you drove, including where a drive started. Only what hasn't been sent from here before is listed; files you uploaded by hand show up too, and WDGWars counts those as already known.</div>
+    <div class="upact"><span id="upMsg" role="status"></span><button id="upKey" hidden>Change key</button><button id="upGo" disabled>Upload</button></div>
+    <div class="btfoot">Sent to <span id="upHost">wdgwars.pl</span> under your account only when you press Upload. Logs hold the places you drove, including where a drive started. Only what hasn't been sent from here before is listed; files you uploaded by hand show up too, and the site doesn't count those twice.</div>
   </dialog>
   <dialog class="btdlg fpdlg" id="fpDlg" aria-labelledby="fpTitle">
     <div class="bthead"><div class="row1"><h2 id="fpTitle">FOOTPRINT</h2>
@@ -2660,18 +2664,21 @@ async function postJSON(url, body){
   return r.json();
 }
 
-// --- Upload to WDGWars (wdgupload.py) --------------------------------------------
-const UP = {s:null, off:new Set(), timer:0, showJob:false};  // off: unticked rows ("k:aircraft", "f:<log>")
+// --- Upload to WDGWars, WiGLE, Wardrift (wdgupload.py, csvupload.py) --------------------------------------------
+const UP = {s:null, site:"wdgwars", off:new Set(), timer:0, showJob:false};  // off: unticked rows ("k:aircraft", "f:<log>")
+const UP_SITES = {wdgwars:{name:"WDGWars", host:"wdgwars.pl"}, wigle:{name:"WiGLE", host:"wigle.net"}, wardrift:{name:"Wardrift", host:"wardrift.net"}};
+try{ const v = localStorage.getItem("uploadSite"); if(UP_SITES[v]) UP.site = v; }catch(e){}
 const upSize = b => b < 1e6 ? Math.max(1, Math.round(b / 1e3)) + " kB" : (b / 1e6).toFixed(1) + " MB";
 function upPicked(){
   const s = UP.s;
   return {files: s.csv.filter(f => !UP.off.has("f:" + f.name)).map(f => f.name),
-          aircraft: !!s.aircraft.new && !UP.off.has("k:aircraft"), mesh: !!s.mesh.new && !UP.off.has("k:mesh")};
+          aircraft: !!s.aircraft?.new && !UP.off.has("k:aircraft"), mesh: !!s.mesh?.new && !UP.off.has("k:mesh")};
 }
 function renderUpload(){
   const s = UP.s, go = $("upGo"), msg = $("upMsg"); if(!s) return;
   const job = s.job, run = !!job && job.running;
   $("upSub").textContent = run ? "uploading…" : "";
+  $("upKey").hidden = true;
   if(run || (job && UP.showJob)){
     $("upBody").innerHTML = job.lines.map(l => `<div class="uprow res ${l.ok ? "ok" : "bad"}"><span class="m">${l.ok ? "✓" : "✕"}</span><span class="n">${esc(l.text)}</span></div>`).join("") +
       (run ? `<div class="uprow off"><span class="m">…</span><span class="n">Sending ${esc(job.step)}</span></div>` : "") ||
@@ -2690,7 +2697,8 @@ function renderUpload(){
     return `<label class="uprow kind${x.new ? "" : " off"}">${box("k:" + k, !x.new)}<span class="n">${name}${sub ? `<small>${sub}</small>` : ""}</span><span class="v">${fmt(x.new)} new</span></label>`;
   };
   const on = s.csv.filter(f => !UP.off.has("f:" + f.name)).length;
-  $("upBody").innerHTML = kind("aircraft", "Aircraft (ADS-B)", "none saved yet") + kind("mesh", "Mesh nodes (LoRa)", "none heard over the air with a position yet") +
+  $("upBody").innerHTML = (s.aircraft ? kind("aircraft", "Aircraft (ADS-B)", "none saved yet") : "") +
+    (s.mesh ? kind("mesh", "Mesh nodes (LoRa)", "none heard over the air with a position yet") : "") +
     `<label class="uprow kind${s.csv.length ? "" : " off"}"><input type="checkbox" id="upAll" ${s.csv.length ? "" : "disabled"} ${on && on === s.csv.length ? "checked" : ""}>
       <span class="n">WiFi + Bluetooth logs${s.csv.length ? "" : "<small>nothing new</small>"}</span><span class="v">${fmt(on)} of ${fmt(s.csv.length)} logs</span></label>` +
     s.csv.map(f => `<label class="uprow file">${box("f:" + f.name)}<span class="n">${esc(f.name)}<small>${new Date(f.at * 1000).toLocaleString()}${f.partly ? " · only the rows added since the last upload" : ""}</small></span>
@@ -2698,20 +2706,51 @@ function renderUpload(){
   const all = $("upAll"); all.indeterminate = on > 0 && on < s.csv.length;
   const p = upPicked();
   if(!s.configured){
-    msg.textContent = "Add your WDGWars API key to upload.";
+    msg.textContent = UP.site === "wardrift" ? "Uploading to Wardrift needs an API key; the Rankings login can't do it."
+      : `Add your ${UP_SITES[UP.site].name} API key to upload.`;
     go.textContent = "Add API key"; go.disabled = !s.local;
   } else {
     msg.textContent = s.local ? "" : "Uploading only works from the computer running Wardrive.";
+    $("upKey").hidden = !s.local;
     go.textContent = "Upload"; go.disabled = !s.local || !(p.files.length || p.aircraft || p.mesh);
   }
 }
 async function loadUpload(){
   clearTimeout(UP.timer);
-  try{ UP.s = await (await fetch("/api/wdgwars/upload", {cache:"no-store"})).json(); renderUpload(); }
-  catch(e){ $("upMsg").textContent = "Couldn't reach the dashboard server."; }
-  if($("upDlg").open && UP.s && UP.s.job && UP.s.job.running){ UP.showJob = true; UP.timer = setTimeout(loadUpload, 1000); }
+  const site = UP.site;
+  try{
+    const s = await (await fetch(`/api/${site}/upload`, {cache:"no-store"})).json();
+    if(site !== UP.site) return;      // another site was picked meanwhile
+    UP.s = s;
+    if(s.job && s.job.running) UP.showJob = true;
+    renderUpload();
+  }catch(e){ if(site !== UP.site) return; $("upMsg").textContent = "Couldn't reach the dashboard server."; }
+  if($("upDlg").open && UP.s && UP.s.job && UP.s.job.running){ clearTimeout(UP.timer); UP.timer = setTimeout(loadUpload, 1000); }
 }
-$("upbtn").onclick = () => { UP.showJob = false; $("upMsg").textContent = "Looking through your logs…"; $("upDlg").showModal(); loadUpload(); };
+function pickUploadSite(site){
+  if(site !== UP.site) UP.off.clear();
+  UP.site = site; UP.s = null; UP.showJob = false;
+  try{ localStorage.setItem("uploadSite", site); }catch(e){}
+  $("upSites").querySelectorAll(".fchip").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === site));
+  $("upHost").textContent = UP_SITES[site].host;
+  $("upSub").textContent = ""; $("upBody").innerHTML = ""; $("upKey").hidden = true;
+  $("upGo").textContent = "Upload"; $("upGo").disabled = true;
+  $("upMsg").textContent = "Looking through your logs…";
+  loadUpload();
+}
+$("upSites").addEventListener("click", ev => { const b = ev.target.closest(".fchip"); if(b) pickUploadSite(b.dataset.s); });
+$("upbtn").onclick = () => { $("upDlg").showModal(); pickUploadSite(UP.site); };
+async function editUploadKey(){
+  if(UP.site === "wardrift"){
+    openAccount({key:"wardrift", name:"Wardrift upload", configured:UP.s.configured, post:"/api/wardrift/key",
+      key_url:"https://wardrift.net/", key_label:"Get your API key (Dashboard, API Keys)",
+      fields:[{name:"api_key", label:"API key", secret:true, value:"", saved:false}]});
+    return;
+  }
+  const site = UP.site;
+  await loadRankings(); if(SITES[site]) openAccount(SITES[site]);
+}
+$("upKey").onclick = editUploadKey;
 $("upClose").onclick = () => $("upDlg").close();
 $("upBody").addEventListener("change", ev => {
   const t = ev.target;
@@ -2721,19 +2760,22 @@ $("upBody").addEventListener("change", ev => {
 });
 $("upGo").onclick = async () => {
   if(UP.s && UP.s.job && UP.showJob){ UP.showJob = false; loadUpload(); return; }
-  if(!UP.s.configured){ await loadRankings(); if(SITES.wdgwars) openAccount(SITES.wdgwars); return; }
+  if(!UP.s) return;
+  if(!UP.s.configured){ editUploadKey(); return; }
+  const site = UP.site;
   $("upGo").disabled = true;
   let r;
-  try{ r = await postJSON("/api/wdgwars/upload", upPicked()); }catch(e){ r = {ok:false, message:"display server unreachable"}; }
+  try{ r = await postJSON(`/api/${site}/upload`, upPicked()); }catch(e){ r = {ok:false, message:"display server unreachable"}; }
+  if(site !== UP.site) return;
   if(!r.ok){ $("upMsg").textContent = "Not started: " + (r.message || r.error || "failed"); $("upGo").disabled = false; return; }
   UP.showJob = true; loadUpload();
 };
 
 // --- Account dialog -----------------------------------------------------------
 const dlg = $("acctDlg");
-let dlgSite = null;
+let dlgSite = null, dlgPost = "";
 function openAccount(x){
-  dlgSite = x.key;
+  dlgSite = x.key; dlgPost = x.post || "/api/rankings/account";
   $("acctTitle").textContent = (x.configured ? "Edit " : "Add ") + x.name + " account";
   $("acctLink").href = x.key_url;
   $("acctLink").textContent = x.key_label + " ↗";
@@ -2756,7 +2798,7 @@ $("acctForm").addEventListener("submit", async ev => {
   $("acctSave").textContent = "Checking…";
   $("acctErr").textContent = "";
   let res;
-  try{ res = await postJSON("/api/rankings/account", {site: dlgSite, values}); }
+  try{ res = await postJSON(dlgPost, {site: dlgSite, values}); }
   catch(e){ res = {ok:false, message:"display server unreachable"}; }
   if(res.ok){ dlg.close(); loadRankings(); if($("upDlg").open) loadUpload(); return; }
   $("acctErr").textContent = "Not saved: " + (res.message || "failed");

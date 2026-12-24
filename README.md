@@ -728,12 +728,19 @@ Standings refresh in the background every 30 minutes by default; **Refresh**
 fetches now (at most once a minute). WiGLE ranks leave out WiGLE's
 "anonymous" bucket, so they match the website.
 
-## Uploading to WDGWars
+## Uploading to WDGWars, WiGLE and Wardrift
 
-The **Upload** button (next to Rankings) lists what hasn't gone to
-[wdgwars.pl](https://wdgwars.pl) from here yet and sends it when you press
-**Upload** in that window, never by itself. It needs your WDGWars API key (see
-above) and only works from this computer.
+The **Upload** button (next to Rankings) has a tab per site. Each lists what
+hasn't gone to that site from here yet and sends it when you press **Upload** in
+that window, never by itself. It only works from this computer.
+
+| Site | Takes | Needs |
+|---|---|---|
+| WDGWars | WiFi + Bluetooth, aircraft, mesh | The API key from Rankings |
+| WiGLE | WiFi + Bluetooth | The API Name + Token from Rankings |
+| Wardrift | WiFi + Bluetooth | An API key (wardrift.net, Dashboard, API Keys), saved as `[wardrift] api_key`. The Rankings login can't upload |
+
+Big logs are sent in parts (24 MB for WiGLE, 9.5 MB for Wardrift).
 
 - **WiFi + Bluetooth**: the `.wiglecsv` logs in your log folder (not its
   subfolders). Untick any you don't want to send. A log still being written is
@@ -741,9 +748,9 @@ above) and only works from this computer.
 - **Aircraft** from the `.aircraft.json` files, and **mesh nodes** from the
   `.mesh.json` files, if they reported a position. Each is sent once per 30 days.
 
-Afterwards it shows what WDGWars counted as new or already known. Whatever
+Afterwards it shows what the site answered (WDGWars: new or already known). Whatever
 wasn't accepted stays on the list. What was sent is remembered in
-`wdgwars-uploads.json`. By hand, the website's upload form takes `.wiglecsv` and
+`wdgwars-uploads.json`, `wigle-uploads.json` and `wardrift-uploads.json`. By hand, the WDGWars upload form takes `.wiglecsv` and
 `.aircraft.json`, but not mesh files.
 
 ## Config (env var or `[kismet]` in config.ini)

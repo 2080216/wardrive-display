@@ -129,7 +129,14 @@ def aircraft_record(a, now):
 
 
 class Uploader:
-    """folders() -> log folders (looked in, not below), key() -> API key or ""."""
+    """folders() -> log folders (looked in, not below), key() -> API key or "".
+
+    csvupload.py builds the WiGLE and Wardrift uploads on this class.
+    """
+    SITE = "WDGWars"
+    KINDS = KINDS              # record kinds this site takes besides the CSV logs
+    PART_BYTES = PART_BYTES
+    _rows = {}                 # (path, size, start) -> row count; shared, logs are the same for every site
 
     def __init__(self, folders, key, state_file, done=lambda: None):
         self._folders, self._key, self._file, self._done = folders, key, state_file, done
@@ -177,8 +184,11 @@ class Uploader:
                     continue
                 with open(path, "rb") as fh:
                     head = len(fh.readline()) + len(fh.readline())
-                    fh.seek(max(start, head))
-                    rows = sum(b.count(b"\n") for b in iter(lambda: fh.read(1 << 20), b""))
+                    rows = self._rows.get((path, size, start))
+                    if rows is None:
+                        fh.seek(max(start, head))
+                        rows = sum(b.count(b"\n") for b in iter(lambda: fh.read(1 << 20), b""))
+                        self._rows[(path, size, start)] = rows
                 if rows:
                     out.append({"name": name, "path": path, "start": max(start, head), "rows": rows,
                                 "bytes": size - max(start, head), "partly": start > head,
@@ -215,10 +225,10 @@ class Uploader:
     def status(self):
         key = self._key()
         sent = self._sent(key) if key else {k: {} for k in ("csv", *KINDS)}
-        out = {"configured": bool(key), "job": self.job,
+        out = {"configured": bool(key), "job": self.job, "kinds": list(self.KINDS),
                "csv": [{k: f[k] for k in ("name", "rows", "bytes", "partly", "at")}
                        for f in self._csv_pending(sent["csv"])]}
-        for kind in KINDS:
+        for kind in self.KINDS:
             rec, nopos = self._records(kind, sent[kind])
             out[kind] = {"new": len(rec), "no_position": nopos, "sent": len(sent[kind])}
         return out
@@ -228,9 +238,9 @@ class Uploader:
         """Returns (ok, msg). Runs in its own thread; follow it with status()."""
         key = self._key()
         if not key:
-            return False, "add your WDGWars API key first"
+            return False, f"add your {self.SITE} account first"
         names = {f for f in files if isinstance(f, str)} if isinstance(files, list) else set()
-        kinds = [k for k, on in (("aircraft", aircraft), ("mesh", mesh)) if on]
+        kinds = [k for k, on in (("aircraft", aircraft), ("mesh", mesh)) if on and k in self.KINDS]
         if not names and not kinds:
             return False, "nothing picked"
         with self._lock:
@@ -313,18 +323,19 @@ class Uploader:
             pos, part = f["start"], 0
             while True:
                 fh.seek(pos)
-                body = fh.read(PART_BYTES)
+                body = fh.read(self.PART_BYTES)
                 body = body[:body.rfind(b"\n") + 1]    # whole rows; the log may still be growing
                 if not body:
                     break
                 part += 1
-                name = f["name"].removesuffix(".wiglecsv") + (f"-from{pos}" if pos > len(header) else "") + ".csv.gz"
-                text = self._send_file(key, name, gzip.compress(header + body))
+                name = f["name"].removesuffix(".wiglecsv") + (f"-from{pos}" if pos > len(header) else "") + ".csv"
+                text = self._send_file(key, name, header + body)
                 pos += len(body)
                 self._mark(key, "csv", {f["name"]: pos})
                 self._say(True, f"{f['name']}{f' part {part}' if part > 1 else ''}: {text}")
 
-    def _send_file(self, key, name, gz):
+    def _send_file(self, key, name, csv):
+        name, gz = name + ".gz", gzip.compress(csv)
         b = "wd" + secrets.token_hex(12)
         body = (f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
                 f"Content-Type: application/gzip\r\n\r\n").encode() + gz + f"\r\n--{b}--\r\n".encode()

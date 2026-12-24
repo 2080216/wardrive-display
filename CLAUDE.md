@@ -75,6 +75,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `radios.py` | Non-Kismet radios on the Adapters strip: receive-only LoRa mesh scan (foxhunt `MeshLink` via mesh-autoswitch `tcp:127.0.0.1:4404` → feeds the LoRa list/map) and ADS-B (`sudo -n systemctl start/stop readsb`, reads `aircraft.json` → `/api/adsb`, map). Cards named `lora` / `adsb`, `extra: true`; state in git-ignored `radios.json`. |
 | `radiolog.py` | Saves aircraft + over-the-air mesh nodes to `<log dir>/NAME-STAMP.{aircraft.json,mesh.json,radios.jsonl}` (10 s atomic rewrites, own thread; new files per Kismet session). Fed by `radios.py` and `MeshLink` `rf` entries (never MQTT or the stored node DB). |
 | `battery.py` | Battery level for the full-screen clock/battery (`.hud` in `index.html`; `battery` in `/api/stats`): uconsole-powerguard's file, the X1201 board, or sysfs. Own thread. |
+| `csvupload.py` | WiGLE (`/api/wigle/upload`) and Wardrift (`/api/wardrift/upload`) tabs of the Upload window: subclasses of `wdgupload.Uploader`, WigleCSV logs only. WiGLE uses the Rankings token; Wardrift needs `[wardrift] api_key` (`/api/wardrift/key`), since its login only reads standings. Sent state in `wigle-uploads.json` / `wardrift-uploads.json`. |
 | `wdgupload.py` | The **Upload** button (`/api/wdgwars/upload`, POST local-only): WigleCSV logs to `/api/v2/upload-csv`, aircraft + mesh to the HMAC-signed `/endpoint/upload/`. User-pressed only, own thread, never automatic. Sent state per API key in `wdgwars-uploads.json` (CSV byte offsets, ICAO / node ids). |
 | `aircraftdb.py` | Offline ICAO-hex lookup (registration, type, operator from callsign, country, military) from tar1090's gzipped JSON db + plain-language readsb codes. Used by `radios.py` for the list and `/api/adsb/info?hex=` (aircraft detail window). |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
@@ -119,7 +120,7 @@ and at session end the supervisor combines the drive's split logs with
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
   `state.json`, `days/`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
   `ap-hold.json`, `adapter-bands.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
-  `radios.json`, `wdgwars-uploads.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
+  `radios.json`, `*-uploads.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
   result; `server.py` reads it to show restarts and data gaps).
 
 ## Git
