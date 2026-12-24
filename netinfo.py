@@ -130,7 +130,10 @@ def sources(kismet_get):
             "paused": bool(s.get("kismet.datasource.paused")),
             "hopping": bool(s.get("kismet.datasource.hopping")),
             "channel": str(s.get("kismet.datasource.channel") or ""),
-            "channels": [str(c) for c in (s.get("kismet.datasource.channels") or [])],
+            # hop_channels too: a band switched on later isn't in "channels"
+            "channels": list(dict.fromkeys(
+                str(c) for k in ("channels", "hop_channels")
+                for c in (s.get("kismet.datasource." + k) or []))),
         }
     return out
 

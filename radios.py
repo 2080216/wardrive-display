@@ -29,6 +29,7 @@ Standard library only.
 
 import json
 import os
+import re
 import socket
 import subprocess
 import threading
@@ -87,7 +88,8 @@ def _systemctl(verb, unit):
     return True, ""
 
 
-def _rtlsdr_present():
+def _rtlsdr_count():
+    n = 0
     base = "/sys/bus/usb/devices"
     for d in os.listdir(base) if os.path.isdir(base) else []:
         try:
@@ -98,8 +100,12 @@ def _rtlsdr_present():
         except OSError:
             continue
         if (v, p) in SDR_USB_IDS:
-            return True
-    return False
+            n += 1
+    return n
+
+
+def _rtlsdr_present():
+    return _rtlsdr_count() > 0
 
 
 class Radios:
@@ -387,6 +393,16 @@ class Radios:
         if self._avail[1] or self.want["adsb"]:
             out.append(self._adsb_row())
         return out
+
+    def holds_sdr(self, name):
+        """True if a Kismet SDR source (rtladsb-0, rtl433-0...) needs the dongle the
+        ADS-B card is using. Only one program can open a dongle: Kismet would fail
+        and retry every few seconds for good, and a source that never opened can't
+        be switched off again. readsb uses the first dongle; others are free."""
+        m = re.fullmatch(r"rtl[a-z0-9]*-(\w+)", name or "")
+        if not m or not self.want["adsb"]:
+            return False
+        return m.group(1) == "0" or _rtlsdr_count() < 2
 
     def owns(self, name):
         return name in ("lora", "adsb")

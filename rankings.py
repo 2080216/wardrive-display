@@ -154,6 +154,8 @@ def fetch_wdgwars(api_key, span=2):
             {"label": "Total", "value": _int(me.get("total"))},
             {"label": "WiFi", "value": _int(me.get("wifi"))},
             {"label": "BLE", "value": _int(me.get("ble"))},
+            {"label": "ADS-B", "value": _int(me.get("aircraft"))},
+            {"label": "Mesh", "value": _int(me.get("mesh"))},
         ],
         "extra": f"Gang: {me['gang']}" if me.get("gang") else "",
         "board_title": "All-time leaderboard",

@@ -15,9 +15,13 @@ whitelist.json.tmp
 .server.log
 quarantine.json
 quarantine.json.tmp
+adapter-bands.json
+adapter-bands.json.tmp
 ap-hold.json
 ap-hold.json.tmp
 supervise.json
 supervise.json.tmp
 radios.json
 radios.json.tmp
+wdgwars-uploads.json
+wdgwars-uploads.json.tmp

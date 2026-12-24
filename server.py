@@ -50,6 +50,8 @@ import allowlist
 import footprint
 import daylog
 import radiolog
+import wdgupload
+import battery
 import totals
 import rankings
 import tiles
@@ -386,6 +388,32 @@ def threats_summary():
     for t in items:
         cats[t["category"]] = cats.get(t["category"], 0) + 1
     return {"count": len(items), "cats": cats, "seq": seq, "items": items[:40]}
+
+
+def kismet_sdr_running():
+    """Name of a Kismet source that has an RTL-SDR open, or ""."""
+    with _lock:
+        if not state["online"]:
+            return ""
+    try:
+        rows = kismet_get("/datasource/all_sources.json") or []
+    except Exception:
+        return ""
+    return next((s["kismet.datasource.interface"] for s in rows if s.get("kismet.datasource.running")
+                 and str(s.get("kismet.datasource.interface")).startswith("rtl")), "")
+
+
+def bands_loop():
+    """Keep each adapter on the bands picked for it (see adapters.sync_bands)."""
+    while True:
+        time.sleep(5)
+        with _lock:
+            online = state["online"]
+        if online:
+            try:
+                adapters.sync_bands(kismet_get, kismet_post)
+            except Exception:
+                pass  # Kismet busy or restarting: next round
 
 
 def threats_loop():
@@ -1687,6 +1715,14 @@ RADIOS.log = radiolog.RadioLog(_radiolog_folder, _radiolog_name, lambda: _superv
                                _radiolog_gps, clock_offset,
                                radiolog.parse_ids(_site_opt("radios", "mesh_exclude")))
 
+BATTERY = battery.Battery()   # shown with the time in full screen
+
+# "Upload" button: these logs to WDGWars, only when pressed (wdgupload.py).
+WDGUP = wdgupload.Uploader(lambda: [_radiolog_folder(), *_footprint_scopes()["latest"][0]],
+                           lambda: (RANKINGS.creds.get("wdgwars") or ("",))[0],
+                           os.path.join(HERE, "wdgwars-uploads.json"),
+                           done=RANKINGS.request_refresh)
+
 # Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
 # display's own daily record (totals.py, daylog.py). Own thread, started on the first /api/totals request.
 TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded") + DAYLOG.files())
@@ -1887,7 +1923,12 @@ class Handler(BaseHTTPRequestHandler):
                 return
             try:
                 name = str(body.get("name") or "")
-                if RADIOS.owns(name):
+                on = bool(body.get("on"))
+                if on and RADIOS.holds_sdr(name):
+                    ok, msg = False, "the adsb card is using the SDR; switch that off first"
+                elif on and name == "adsb" and (busy := kismet_sdr_running()):
+                    ok, msg = False, f"Kismet's {busy} is using the SDR; switch that off first"
+                elif RADIOS.owns(name):
                     ok, msg = RADIOS.set_active(name, bool(body.get("on")))
                 else:
                     ok, msg = adapters.set_active(name, bool(body.get("on")),
@@ -1896,6 +1937,25 @@ class Handler(BaseHTTPRequestHandler):
                 ok, msg = False, str(e)
             except Exception as e:
                 ok, msg = False, f"Kismet error ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/wdgwars/upload":
+            body = self._local_json()   # sends your logs out: only from this computer
+            if body is None:
+                return
+            RADIOS.log.flush()          # up to the last second
+            ok, msg = WDGUP.start(body.get("files"), body.get("aircraft") is True, body.get("mesh") is True)
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/adapters/bands":
+            body = self._local_json()
+            if body is None:
+                return
+            with _lock:
+                online = state["online"]
+            try:
+                ok, msg = adapters.set_bands(str(body.get("name") or ""), body.get("bands"),
+                                             online, kismet_get, kismet_post)
+            except Exception as e:
+                ok, msg = False, f"could not change bands ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
         elif self.path in ("/api/engage/start", "/api/engage/stop"):
             body = self._local_json()  # transmits / changes radios: only from this laptop
@@ -2046,6 +2106,7 @@ class Handler(BaseHTTPRequestHandler):
             body["lan"] = [dict(a, url=f"http://{a['ip']}:{LISTEN_PORT}") for a in lan_addresses()]
             body["sky"] = SKY.snapshot()
             body["heading"] = heading_now()
+            body["battery"] = BATTERY.snapshot()
             body["watch"] = watch_summary()
             body["trackers"] = trackers_summary()
             body["drones"] = drones_summary()
@@ -2170,8 +2231,13 @@ class Handler(BaseHTTPRequestHandler):
                 body["adapters"] = [r for r in body["adapters"]
                                     if not (r["kind"] == "sdr" and re.fullmatch(r"sdr\d+", r["name"])
                                             and not r["active"])]
+            for r in body["adapters"]:
+                if r["kind"] == "sdr" and not r["active"] and RADIOS.holds_sdr(r["name"]):
+                    r.update(can_toggle=False, note="SDR in use by adsb")
             body["adapters"] += extra
             self._send(200, json.dumps(body))
+        elif self.path == "/api/wdgwars/upload":
+            self._send(200, json.dumps(dict(WDGUP.status(), local=self._is_local())))
         elif self.path.startswith("/api/rankings"):
             self._send(200, json.dumps(RANKINGS.snapshot()))
         elif self.path.startswith("/api/drives"):
@@ -2247,11 +2313,13 @@ def main():
     threading.Thread(target=wifi_sig_loop, daemon=True).start()
     threading.Thread(target=drone_scan_loop, daemon=True).start()
     threading.Thread(target=threats_loop, daemon=True).start()
+    threading.Thread(target=bands_loop, daemon=True).start()
     threading.Thread(target=lora_loop, daemon=True).start()
     threading.Thread(target=RADIOS.restore, daemon=True).start()
     RANKINGS.start()
     FOX.start()
     SKY.start()
+    BATTERY.start()
     srv = DashboardServer(("0.0.0.0", LISTEN_PORT), Handler)
     _server = srv
     print(f"Wardrive display: http://localhost:{LISTEN_PORT}")
