@@ -81,8 +81,8 @@ else
   # from a past `sudo kismet` can't be removed here -- run once, by hand:
   #   sudo rm /tmp/.kismet_cap_linux_wifi_interface_lock
   rm -f /tmp/.kismet_cap_linux_wifi_interface_lock 2>/dev/null || true
-  # Remove near-empty logs (< 500 bytes: header + at most one row) from aborted runs.
-  echo "[*] Deleting near-empty logs (under 500 bytes) in $WARDIR ..."
+  # Remove small drives (config.ini [capture] delete_under_kb, 200 by default) and near-empty logs.
+  echo "[*] Deleting small wardrives in $WARDIR ..."
   python3 "$PROJECT/bin/clean-logs.py" "$WARDIR" --max-bytes 500
   # WSL2: pull bound USB adapters over from Windows (no-op elsewhere).
   "$PROJECT/bin/wsl-usb-attach.sh"
