@@ -754,8 +754,22 @@
                   max-height:calc((100dvh - 16px) / var(--dz)) !important}
   }
 
+  /* Double-height notification strip on the small touchscreens (pi16, uConsole) */
+  @media (min-width:901px) and (max-width:1300px) and (max-height:800px){
+    #watchBanner{height:84px}
+    #watchBanner .wtoast{gap:18px;padding:0 22px}
+    #watchBanner .wt-ico{font-size:36px}
+    #watchBanner .wt-main{gap:16px}
+    #watchBanner .wt-t{font-size:28px} #watchBanner .wt-s{font-size:22px}
+    #watchBanner .wt-ign{font-size:19px;min-height:52px;padding:6px 20px;border-radius:10px}
+    #watchBanner .wt-x{font-size:34px;min-width:52px;min-height:52px}
+  }
+  @media (min-width:1201px) and (max-width:1300px) and (max-height:800px){
+    .tile:not(.short){min-height:176px;padding-top:16px;padding-bottom:16px}   /* room for the strip */
+  }
+
   /* pi16 (800x480 touchscreen at 0.7 scale = 1143x686 here): bigger clock,
-     battery and buttons, and a double-height notification strip. The buttons get
+     battery and buttons. The buttons get
      a row of their own; the status text moves up beside the clock and the tiles
      give up some empty space to make room. The uConsole (1280 wide) isn't affected. */
   @media (min-width:901px) and (max-width:1200px) and (max-height:700px){
@@ -779,13 +793,6 @@
     .bar #errbox{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
     .bar button:not(.totbtn){min-height:48px;padding:6px 16px;font-size:17px;letter-spacing:.02em}
     .bar .totbtn{min-height:44px}
-    #watchBanner{height:84px}
-    #watchBanner .wtoast{gap:18px;padding:0 22px}
-    #watchBanner .wt-ico{font-size:36px}
-    #watchBanner .wt-main{gap:16px}
-    #watchBanner .wt-t{font-size:28px} #watchBanner .wt-s{font-size:22px}
-    #watchBanner .wt-ign{font-size:19px;min-height:52px;padding:6px 20px;border-radius:10px}
-    #watchBanner .wt-x{font-size:34px;min-width:52px;min-height:52px}
   }
 </style>
 </head>
