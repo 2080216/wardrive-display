@@ -8,6 +8,8 @@ battery (the desktop's own taskbar is hidden then). Read-only. First that answer
   3. any battery Linux knows about (laptops)
 
 snapshot() is None on a machine without a battery. Read from its own thread.
+open_screen() starts pi16's full-screen battery animation, the one its taskbar icon
+opens ("screen" in the snapshot says it is installed).
 Standard library only.
 """
 
@@ -20,6 +22,9 @@ import time
 EVERY_S = 5
 GUARD = "/run/uconsole-powerguard/battery"
 X1201_ICON = "~/.local/share/x1201-battery"   # PiPack themes/battery
+SCREEN = os.path.expanduser(X1201_ICON + "/lowbatt.py")
+_trend = []      # (monotonic time, X1201 level) every 30 s for 20 minutes, since the last plug / unplug
+_trend_pin = ""
 
 
 def _read(path):
@@ -76,8 +81,45 @@ def _x1201():
             break
         time.sleep(0.1)
     pct = level / 256
-    return _result(pct, "battery" if pin == "0" else "charging" if pin == "1" and pct < 95 else "mains",
-                   warn=25, low=10)   # as its taskbar icon
+    _note(pct, pin)
+    return dict(_result(pct, "battery" if pin == "0" else "charging" if pin == "1" and pct < 95 else "mains",
+                        warn=25, low=10),   # as its taskbar icon
+                screen=os.path.isfile(SCREEN))
+
+
+def _note(pct, pin):
+    global _trend_pin
+    now = time.monotonic()
+    if pin and pin != _trend_pin:
+        _trend.clear()
+        _trend_pin = pin
+    if not _trend or now - _trend[-1][0] >= 30:
+        _trend.append((now, pct))
+        del _trend[:-41]
+
+
+def _rate():
+    """Percent an hour (negative = draining), or None until there are 5 minutes to go by."""
+    pts = list(_trend)
+    if not pts or pts[-1][0] - pts[0][0] < 300:
+        return None
+    return (pts[-1][1] - pts[0][1]) / (pts[-1][0] - pts[0][0]) * 3600
+
+
+def open_screen():
+    """Show the battery animation on this computer's own screen. It allows only one copy
+    of itself, so tapping again is harmless. Returns (ok, message)."""
+    if not os.path.isfile(SCREEN):
+        return False, "The battery screen isn't installed here"
+    rate = _rate()
+    try:
+        p = subprocess.Popen(["/usr/bin/python3", SCREEN, "--status"] + ([f"--rate={rate:.2f}"] if rate is not None else []),
+                             env={"DISPLAY": ":0", **os.environ}, start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as e:
+        return False, f"Could not open the battery screen ({e.strerror})"
+    threading.Thread(target=p.wait, daemon=True).start()
+    return True, ""
 
 
 def _sysfs(base="/sys/class/power_supply"):

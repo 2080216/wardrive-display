@@ -43,6 +43,9 @@
   body.fs .hud{display:flex}
   .hud .bat{display:flex;align-items:center;gap:6px} .hud .bat[hidden]{display:none}
   .hud svg{width:36px;height:19px;flex:none}
+  .hud .bat.tap{cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
+  .hud .bat.tap::after{content:"";position:absolute;inset:-10px -8px}   /* easier to hit with a finger */
+  .hud .bat.tap:active{opacity:.55}
   dialog .hud{font-size:16px;margin-left:auto} dialog .hud svg{width:30px;height:16px}
   body.fs dialog .hud ~ .xbtn{margin-left:0}
   body.fs header{position:sticky;top:0;z-index:20;background:var(--bg);margin:-16px -16px 0;padding:12px 16px 6px}
@@ -1297,7 +1300,7 @@ $("stopbtn").onclick = async () => {
 // Time + battery in full screen (F11 or a kiosk). The battery is drawn like the
 // uConsole / pi16 taskbar icon: bolt = charging, plug = on mains, amber then red when low.
 const HUD = {bat:"", tm:""};
-function hudBattery(b){
+function hudBattery(b, local){
   let html = "", tip = "";
   if(b){
     const on = b.state === "battery", col = on && b.pct <= b.low ? "#ff4545" : on && b.pct <= b.warn ? "#ffb321" : "#2ecc70";
@@ -1308,10 +1311,16 @@ function hudBattery(b){
       ${sign ? `<path d="${sign}" fill="#fff" stroke="#0f1217" stroke-width="2" paint-order="stroke"/>` : ""}</svg>${b.pct}%`;
     tip = (on ? "On battery" : b.state === "charging" ? "Charging" : "On mains power") + `, ${b.pct}%` + (b.hours != null ? ` · about ${b.hours} hours left` : "");
   }
-  if(html === HUD.bat) return;
-  HUD.bat = html;
-  document.querySelectorAll(".hud .bat").forEach(e => { e.innerHTML = html; e.hidden = !b; e.title = tip; });
+  const tap = !!(b && b.screen && local);       // pi16: a tap opens its battery animation
+  if(html + tap === HUD.bat) return;
+  HUD.bat = html + tap;
+  document.querySelectorAll(".hud .bat").forEach(e => { e.innerHTML = html; e.hidden = !b; e.title = tip;
+    e.classList.toggle("tap", tap); if(tap) e.setAttribute("role", "button"); else e.removeAttribute("role"); });
 }
+document.addEventListener("click", e => {
+  if(e.target.closest(".hud .bat.tap"))
+    fetch("/api/battery/screen", {method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}).catch(() => {});
+});
 function hudTime(){
   const t = new Date().toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
   if(t !== HUD.tm){ HUD.tm = t; document.querySelectorAll(".hud .tm").forEach(e => e.textContent = t); }
@@ -1333,7 +1342,7 @@ async function tick(){
     const s = await r.json();
     const online = s.online;
     if(s.paused !== paused) setPausedUI(s.paused);
-    hudBattery(s.battery);
+    hudBattery(s.battery, s.local);
     setRemoteUI(!s.local);
     setApUI(s.ap);
     // Where other devices can open this dashboard (changes with the network)
