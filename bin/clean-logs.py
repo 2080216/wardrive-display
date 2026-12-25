@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 """
-Delete small Kismet WiGLE logs from the wardrive folder.
+Delete small Kismet WiGLE logs from the wardrive folder. Two rules:
 
-A log is deleted when ALL of these are true:
+Small wardrives. A log directly in the folder is deleted when its whole drive is
+under --drive-kb (default: [capture] delete_under_kb in config.ini, else 200; 0
+turns this off). Kismet restarts split a drive into several logs, so logs from the
+same device less than 10 minutes apart count as one drive and are kept or deleted
+together. Only Kismet's own file names (NAME-YYYYMMDD-HH-MM-SS-N.wiglecsv) count,
+and never logs in subfolders (uploaded/, merged/).
+
+Near-empty logs. A log is deleted when ALL of these are true:
   * it is a .wiglecsv file under the folder (subfolders included)
   * it is smaller than --max-bytes (default 500 bytes: Kismet's two header
     lines are ~305 bytes and each row ~124, so that means an empty log or
@@ -12,15 +19,69 @@ A log is deleted when ALL of these are true:
   * with --only-empty: it also has no row with a GPS position (empty /
     header-only / recorded without a fix)
 
-Usage: clean-logs.py [FOLDER] [--max-bytes N] [--min-age MIN] [--only-empty] [--dry-run]
+Usage: clean-logs.py [FOLDER] [--drive-kb N] [--max-bytes N] [--min-age MIN] [--only-empty] [--dry-run]
 Prints each file it deletes (or would delete with --dry-run).
 """
 
 import argparse
+import calendar
+import configparser
 import csv
+import glob
 import os
+import re
 import sys
 import time
+
+DRIVE_KB = 200
+DRIVE_GAP_S = 600
+LOG_NAME = re.compile(r"(.+)-(\d{8}-\d\d-\d\d-\d\d)-\d+\.wiglecsv")
+
+
+def configured_kb():
+    cfg = configparser.ConfigParser(interpolation=None)
+    try:
+        cfg.read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "config.ini"))
+        raw = cfg.get("capture", "delete_under_kb", fallback="").strip()
+    except (configparser.Error, OSError, UnicodeDecodeError):
+        return 0      # can't tell what was asked for: delete nothing
+    if not raw:
+        return DRIVE_KB
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return 0
+
+
+def small_drives(folder, max_bytes, min_age_s):
+    """[(path, size)] of the logs whose whole drive is under max_bytes."""
+    logs = {}
+    # uploaded/ is read too: a drive's other pieces may have been moved there already
+    for path in (glob.glob(os.path.join(glob.escape(folder), "*.wiglecsv"))
+                 + glob.glob(os.path.join(glob.escape(folder), "uploaded", "**", "*.wiglecsv"), recursive=True)):
+        m = LOG_NAME.fullmatch(os.path.basename(path))
+        if not m:
+            continue
+        try:
+            start = calendar.timegm(time.strptime(m.group(2), "%Y%m%d-%H-%M-%S"))   # Kismet names logs in UTC
+            st = os.stat(path)
+        except (ValueError, OSError):
+            continue
+        logs.setdefault(m.group(1), []).append((start, max(start, st.st_mtime), path, st.st_size, st.st_mtime))
+    out = []
+    for rows in logs.values():
+        rows.sort()
+        drives, end = [], None
+        for r in rows:
+            if end is None or r[0] - end > DRIVE_GAP_S:
+                drives.append([])
+                end = r[1]
+            drives[-1].append(r)
+            end = max(end, r[1])
+        for d in drives:
+            if sum(r[3] for r in d) < max_bytes and all(time.time() - r[4] >= min_age_s for r in d):
+                out += [(r[2], r[3]) for r in d if os.path.dirname(r[2]) == folder]
+    return sorted(out)
 
 
 def has_position(path):
@@ -50,6 +111,7 @@ def has_position(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("folder", nargs="?", default=os.path.expanduser("~/WARDRIVES"))
+    ap.add_argument("--drive-kb", type=float, default=None, help="delete drives smaller than this (0 = off)")
     ap.add_argument("--max-bytes", type=int, default=500)
     ap.add_argument("--min-age", type=float, default=10, help="minutes")
     ap.add_argument("--only-empty", action="store_true",
@@ -59,12 +121,31 @@ def main():
 
     if not os.path.isdir(a.folder):
         return 0
+    a.folder = os.path.abspath(a.folder)
     now, removed, freed = time.time(), 0, 0
+    kb = configured_kb() if a.drive_kb is None else a.drive_kb
+    gone = set()
+    for path, size in small_drives(a.folder, kb * 1000, a.min_age * 60) if kb > 0 and not a.only_empty else []:
+        name = os.path.basename(path)
+        if a.dry_run:
+            print(f"    would delete {name} ({size} bytes, drive under {kb:g} kB)")
+        else:
+            try:
+                os.remove(path)
+            except OSError as e:
+                print(f"    could not delete {name}: {e.strerror}")
+                continue
+            print(f"    deleted {name} ({size} bytes, drive under {kb:g} kB)")
+        gone.add(path)
+        removed += 1
+        freed += size
     for root, _dirs, files in os.walk(a.folder):
         for name in sorted(files):
             if not name.endswith(".wiglecsv"):
                 continue
             path = os.path.join(root, name)
+            if path in gone:
+                continue
             try:
                 st = os.stat(path)
             except OSError:

@@ -138,8 +138,9 @@ class Uploader:
     PART_BYTES = PART_BYTES
     _rows = {}                 # (path, size, start) -> row count; shared, logs are the same for every site
 
-    def __init__(self, folders, key, state_file, done=lambda: None):
+    def __init__(self, folders, key, state_file, done=lambda: None, tidy=lambda: ([], "")):
         self._folders, self._key, self._file, self._done = folders, key, state_file, done
+        self._tidy = tidy     # after an upload: moves finished logs away (logshelf.py)
         self._lock = threading.Lock()
         self.job = None   # {"running", "started", "ended", "step", "lines": [{"ok", "text"}]}
 
@@ -196,6 +197,15 @@ class Uploader:
             except OSError:
                 continue
         return sorted(out, key=lambda x: -x["at"])
+
+    def finished(self):
+        """{name: path} of the logs this site has all of, or None without an account."""
+        key = self._key()
+        if not key:
+            return None
+        sent = self._sent(key)["csv"]
+        left = {f["name"] for f in self._csv_pending(sent)}
+        return {n: p for n, p in self._paths(".wiglecsv").items() if sent.get(n) and n not in left}
 
     def _records(self, kind, sent):
         """({id: record} not sent yet, how many were left out for having no position)."""
@@ -273,6 +283,15 @@ class Uploader:
         except Exception as e:
             self._say(False, f"stopped by an unexpected problem ({e.__class__.__name__})")
         finally:
+            try:
+                self.job["step"] = "moving finished logs"
+                moved, problem = self._tidy()
+                if moved:
+                    self._say(True, f"Moved {len(moved)} finished log{'s' if len(moved) > 1 else ''} to the uploaded folder")
+                if problem:
+                    self._say(False, problem)
+            except Exception as e:
+                self._say(False, f"couldn't move finished logs ({e.__class__.__name__})")
             self.job.update(running=False, ended=time.time(), step="")
             try:
                 self._done()

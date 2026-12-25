@@ -52,6 +52,7 @@ import daylog
 import radiolog
 import wdgupload
 import csvupload
+import logshelf
 import battery
 import totals
 import rankings
@@ -1684,7 +1685,11 @@ def _footprint_scopes():
         pass
     split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
     latest = split(_site_opt("footprint", "latest")) or [log_dir or "~/WARDRIVES"]
-    uploaded = split(_site_opt("footprint", "uploaded")) or ["~/WARDRIVES/uploaded"]
+    uploaded = split(_site_opt("footprint", "uploaded"))
+    if not uploaded:       # next to the logs; ~/WARDRIVES/uploaded too when they're elsewhere
+        uploaded = [os.path.join(latest[0], "uploaded")]
+        if os.path.expanduser(uploaded[0]) != os.path.expanduser("~/WARDRIVES/uploaded"):
+            uploaded.append("~/WARDRIVES/uploaded")
     return {"latest": (latest, False), "uploaded": (uploaded, True)}
 
 
@@ -1748,7 +1753,8 @@ def _wigle_key():
 
 def _uploader(cls, site, key):
     return cls(lambda: [_radiolog_folder(), *_footprint_scopes()["latest"][0]], key,
-               os.path.join(HERE, f"{site}-uploads.json"), done=RANKINGS.request_refresh)
+               os.path.join(HERE, f"{site}-uploads.json"), done=RANKINGS.request_refresh,
+               tidy=lambda: SHELF.sweep())
 
 
 UPLOADERS = {
@@ -1756,6 +1762,8 @@ UPLOADERS = {
     "wigle": _uploader(csvupload.WigleUploader, "wigle", _wigle_key),
     "wardrift": _uploader(csvupload.WardriftUploader, "wardrift", lambda: _wardrift_key["value"]),
 }
+# Logs that every site with an account has go to the uploaded folder (logshelf.py).
+SHELF = logshelf.Shelf(lambda: UPLOADERS.values(), lambda: _footprint_scopes()["uploaded"][0][0], _supervise_rec)
 UPLOAD_PATHS = {f"/api/{site}/upload": up for site, up in UPLOADERS.items()}
 
 # Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
@@ -2365,6 +2373,7 @@ def main():
     FOX.start()
     SKY.start()
     BATTERY.start()
+    threading.Thread(target=SHELF.sweep, daemon=True).start()   # what the last drive left behind
     srv = DashboardServer(("0.0.0.0", LISTEN_PORT), Handler)
     _server = srv
     print(f"Wardrive display: http://localhost:{LISTEN_PORT}")

@@ -610,9 +610,16 @@ another app (e.g. Mesh-client on MeshCore) takes the radio, the card shows
 *radio in use by another mesh app — waiting* and picks back up once that app is
 idle. The RTL-SDR is the AIO's built-in dongle (its power rail must be on).
 
-## Automatic cleanup of empty logs
+## Automatic cleanup of small wardrives
 
-Each launch deletes WiGLE logs **under 500 bytes** from `~/WARDRIVES`
+Each launch deletes drives whose `.wiglecsv` logs come to **under 200 kB** (about
+1,600 sightings) from the log folder, before Kismet starts. This is for good. When Kismet
+restarted mid-drive and split it into several logs (less than 10 minutes apart), they
+count as one drive, so a short piece of a long drive is kept. Logs in subfolders
+(`uploaded/`, `merged/`), renamed logs and other file types are left alone. Set
+the size with `delete_under_kb` under `[capture]` in `config.ini`; 0 turns it off.
+
+It also deletes any WiGLE log **under 500 bytes** from `~/WARDRIVES`
 (subfolders included) before Kismet starts. Kismet's two header lines alone
 are ~305 bytes and each row ~124, so these are logs with no data or a single
 network, left by runs that were stopped right away. Anything written in the last 10 minutes
@@ -620,7 +627,7 @@ is never touched, and each deletion is printed in the launcher window.
 Preview without deleting:
 
 ```bash
-python3 bin/clean-logs.py --dry-run          # options: --max-bytes 500 --min-age 10
+python3 bin/clean-logs.py --dry-run          # options: --drive-kb 200 --max-bytes 500 --min-age 10
 ```
 
 ## Combining & splitting WigleCSV logs for upload
@@ -743,6 +750,11 @@ that window, never by itself. It only works from this computer.
 | WDGWars | WiFi + Bluetooth, aircraft, mesh | The API key from Rankings |
 | WiGLE | WiFi + Bluetooth | The API Name + Token from Rankings |
 | Wardrift | WiFi + Bluetooth | An API key (wardrift.net, Dashboard, API Keys), saved as `[wardrift] api_key`. The Rankings login can't upload |
+
+Once every site with an account on this computer has all of a log, the log moves
+to the `uploaded` folder inside your log folder and leaves the list. That happens
+right after an upload, or at the next launch for the drive in progress. Only
+`.wiglecsv` files move.
 
 Big logs are sent in parts (24 MB for WiGLE, 9.5 MB for Wardrift).
 
