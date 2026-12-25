@@ -1983,6 +1983,11 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"Kismet error ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/battery/screen":
+            if self._local_json() is None:  # opens on this computer's own screen
+                return
+            ok, msg = battery.open_screen()
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
         elif self.path == "/api/wardrift/key":
             body = self._local_json()
             if body is None:

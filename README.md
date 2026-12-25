@@ -526,7 +526,9 @@ Press **F11** for full screen (kiosk launchers start that way). The desktop's
 taskbar is hidden then, so the time and, on a machine with a battery, its level
 appear at the top of the dashboard and in every pop-up window. Hover over the battery for
 the hours left. The time is this browser's; the battery is the computer running
-the display.
+the display. On a Pi with PiPack's battery theme (X1201 board), tap the battery to open
+its full-screen battery animation, as the taskbar icon does; **Close** returns to the
+dashboard.
 
 ## Adapters strip
 
