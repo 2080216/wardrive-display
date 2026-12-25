@@ -2694,13 +2694,14 @@ function renderUpload(){
   const box = (id, dis) => `<input type="checkbox" data-up="${esc(id)}" ${dis ? "disabled" : UP.off.has(id) ? "" : "checked"}>`;
   const kind = (k, name, none) => {
     const x = s[k], np = x.no_position;
-    const sub = [!x.new && (x.sent ? "nothing new since the last upload" : none),
-      np && `${fmt(np)} left out: no position received`].filter(Boolean).join(" · ");
+    const only = k === "mesh" && np && !x.new && !x.sent;   // heard some, can send none
+    const sub = [!x.new && (only ? `${fmt(np)} node${np > 1 ? "s" : ""} heard, none sent a position` : x.sent ? "nothing new since the last upload" : none),
+      np && !only && `${fmt(np)} left out: no position received`].filter(Boolean).join(" · ");
     return `<label class="uprow kind${x.new ? "" : " off"}">${box("k:" + k, !x.new)}<span class="n">${name}${sub ? `<small>${sub}</small>` : ""}</span><span class="v">${fmt(x.new)} new</span></label>`;
   };
   const on = s.csv.filter(f => !UP.off.has("f:" + f.name)).length;
   $("upBody").innerHTML = (s.aircraft ? kind("aircraft", "Aircraft (ADS-B)", "none saved yet") : "") +
-    (s.mesh ? kind("mesh", "Mesh nodes (LoRa)", "none heard over the air with a position yet") : "") +
+    (s.mesh ? kind("mesh", "Mesh nodes (LoRa)", "none heard over the air yet") : "") +
     `<label class="uprow kind${s.csv.length ? "" : " off"}"><input type="checkbox" id="upAll" ${s.csv.length ? "" : "disabled"} ${on && on === s.csv.length ? "checked" : ""}>
       <span class="n">WiFi + Bluetooth logs${s.csv.length ? "" : "<small>nothing new</small>"}</span><span class="v">${fmt(on)} of ${fmt(s.csv.length)} logs</span></label>` +
     s.csv.map(f => `<label class="uprow file">${box("f:" + f.name)}<span class="n">${esc(f.name)}<small>${new Date(f.at * 1000).toLocaleString()}${f.partly ? " · only the rows added since the last upload" : ""}</small></span>
