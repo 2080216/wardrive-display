@@ -762,7 +762,8 @@ Big logs are sent in parts (24 MB for WiGLE, 9.5 MB for Wardrift).
   subfolders). Untick any you don't want to send. A log still being written is
   sent up to now; next time only the rows added since go up.
 - **Aircraft** from the `.aircraft.json` files, and **mesh nodes** from the
-  `.mesh.json` files, if they reported a position. Each is sent once per 30 days.
+  `.mesh.json` files, if they reported a position. The window says how many mesh
+  nodes were heard without one; WDGWars can't place those on its map. Each is sent once per 30 days.
 
 Afterwards it shows what the site answered (WDGWars: new or already known). Whatever
 wasn't accepted stays on the list. What was sent is remembered in

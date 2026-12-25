@@ -207,9 +207,34 @@ class Uploader:
         left = {f["name"] for f in self._csv_pending(sent)}
         return {n: p for n, p in self._paths(".wiglecsv").items() if sent.get(n) and n not in left}
 
+    _heard = {}                # .radios.jsonl path -> (size, mesh node ids heard)
+
+    def _mesh_heard(self):
+        """Every mesh node id in the *.radios.jsonl logs. Nodes that never sent a
+        position are only there, not in the *.mesh.json files."""
+        ids = set()
+        for path in self._paths(".radios.jsonl").values():
+            try:
+                size = os.path.getsize(path)
+                if self._heard.get(path, (None,))[0] != size:
+                    got = set()
+                    with open(path, errors="replace") as fh:
+                        for line in fh:
+                            if '"kind":"mesh"' not in line:
+                                continue
+                            try:
+                                got.add(str(json.loads(line)["node_id"]))
+                            except (ValueError, KeyError, TypeError):
+                                continue     # cut off by a power loss
+                    self._heard[path] = (size, got)
+                ids |= self._heard[path][1]
+            except OSError:
+                continue
+        return ids
+
     def _records(self, kind, sent):
         """({id: record} not sent yet, how many were left out for having no position)."""
-        found, nopos, newest = {}, set(), {}
+        found, nopos, newest = {}, self._mesh_heard() - set(sent) if kind == "mesh" else set(), {}
         for path in self._paths(f".{kind}.json").values():
             try:
                 with open(path) as fh:
