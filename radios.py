@@ -129,6 +129,9 @@ class Radios:
         self._adsb_thread = None
         self.adsb_hist = {}        # hex -> {"raw", "first", "last", "trail", "max_alt", "min_alt", "closest"}
         self.log = None            # radiolog.RadioLog, set by server.py: saves what is heard
+        raw = (opt("radios", "aircraft_alerts") or "all").lower()
+        on = set(raw.replace(",", " ").split())
+        self.alert_groups = [g for g in aircraftdb.OWNER_GROUPS if "all" in on or g in on]
         self.acdb = aircraftdb.AircraftDB((opt("radios", "aircraft_db") or "").strip())
 
     # persistence -----------------------------------------------------------
@@ -278,6 +281,7 @@ class Radios:
                     rows.append({
                         "reg": db.get("registration", ""), "actype": db.get("type", ""),
                         "acname": db.get("type_name") or db.get("type_desc") or "",
+                        "group": db.get("group", ""), "owner": db.get("owner", ""),
                         "operator": db.get("operator", ""), "military": bool(db.get("military")),
                         "mac": (a.get("hex") or "").upper(),
                         "name": (a.get("flight") or "").strip(),
@@ -429,4 +433,6 @@ class Radios:
     def summary(self):
         ac = self.adsb_aircraft()
         return {"lora": self.lora_on(), "adsb": self.want["adsb"],
-                "aircraft": len(ac), "aircraft_located": sum(1 for a in ac if a["lat"] is not None)}
+                "aircraft": len(ac), "aircraft_located": sum(1 for a in ac if a["lat"] is not None),
+                "alerts": [{k: a[k] for k in ("mac", "name", "reg", "acname", "category", "alt", "group", "owner")}
+                           for a in ac if a["group"] in self.alert_groups]}

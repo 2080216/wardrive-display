@@ -1562,12 +1562,15 @@ KINDS.lora = {
     <td class="nc hide-sm">${fmt(d.heard)}</td>
     <td class="nc">${since(d.last, now)}</td>`,
 };
+// Whose aircraft it is (aircraftdb.py, from the FAA registry): badge, name in the notification
+const AIR_GROUP = {federal:["FEDERAL","Federal government"], state:["STATE","State government"], county:["COUNTY","County"],
+  city:["CITY","City"], other:["LOCAL GOV","Local government"], news:["NEWS","News"]};
 KINDS.adsb = {
   title: "AIRCRAFT (ADS-B)", url: "/api/adsb", noun: "aircraft",
   search: "Search flight, registration, type, operator, hex or squawk…",
-  match: (d, q) => [d.name, d.mac, d.squawk, d.reg, d.actype, d.acname, d.operator].some(x => (x || "").toLowerCase().includes(q)),
-  filters: [["all","All"],["located","On map"],["now","Heard now"],["mil","Military"],["emerg","Emergency squawk"]],
-  filter: (d, f) => f === "located" ? d.lat != null : f === "mil" ? d.military : f === "emerg" ? ["7500","7600","7700"].includes(d.squawk) : true,
+  match: (d, q) => [d.name, d.mac, d.squawk, d.reg, d.actype, d.acname, d.operator, d.owner].some(x => (x || "").toLowerCase().includes(q)),
+  filters: [["all","All"],["located","On map"],["now","Heard now"],["gov","Government"],["news","News"],["mil","Military"],["emerg","Emergency squawk"]],
+  filter: (d, f) => f === "located" ? d.lat != null : f === "gov" ? d.group && d.group !== "news" : f === "news" ? d.group === "news" : f === "mil" ? d.military : f === "emerg" ? ["7500","7600","7700"].includes(d.squawk) : true,
   sorts: [["last","Last heard"],["signal","Signal"],["alt","Altitude"],["name","Flight"],["heard","Messages"]],
   cmp: Object.assign({}, common, {
     alt:(a,b) => (typeof b.alt === "number" ? b.alt : -1) - (typeof a.alt === "number" ? a.alt : -1),
@@ -1576,7 +1579,7 @@ KINDS.adsb = {
   head: `<th>Flight</th><th class="nc">Altitude</th><th class="nc hide-sm">Speed</th><th class="nc hide-sm">Squawk</th>
          <th class="nc">Signal</th><th class="nc hide-sm">Msgs</th><th class="nc">Last heard</th>`,
   row: (d, now) => `
-    <td><span class="dn${d.name || d.reg ? "" : " anon"}">${esc(d.name || d.reg || d.mac)}</span>${d.military ? ' <span class="kbadge air">MIL</span>' : ""}<span class="mac">${esc(d.mac)}${d.reg && d.name ? " · " + esc(d.reg) : ""}${d.actype ? " · " + esc(d.actype) : ""}${d.operator ? " · " + esc(d.operator) : ""}${d.lat != null ? " · on map" : ""}</span></td>
+    <td><span class="dn${d.name || d.reg ? "" : " anon"}">${esc(d.name || d.reg || d.mac)}</span>${d.military ? ' <span class="kbadge air">MIL</span>' : ""}${d.group ? ` <span class="kbadge air">${AIR_GROUP[d.group][0]}</span>` : ""}<span class="mac">${esc(d.mac)}${d.reg && d.name ? " · " + esc(d.reg) : ""}${d.actype ? " · " + esc(d.actype) : ""}${d.owner || d.operator ? " · " + esc(d.owner || d.operator) : ""}${d.lat != null ? " · on map" : ""}</span></td>
     <td class="nc">${d.alt == null ? '<span class="dim">—</span>' : d.alt === "ground" ? "ground" : fmt(d.alt) + " ft"}</td>
     <td class="nc hide-sm">${d.speed != null ? d.speed + " kt" : '<span class="dim">—</span>'}${d.track != null ? `<span class="xtra">${d.track}°</span>` : ""}</td>
     <td class="nc hide-sm">${d.squawk ? `<span class="${["7500","7600","7700"].includes(d.squawk) ? "kbadge air" : ""}">${esc(d.squawk)}</span>` : '<span class="dim">—</span>'}</td>
@@ -3677,9 +3680,37 @@ function updateAdsb(r){
   r = r || {};
   pill.classList.toggle("show", !!r.adsb);
   $("adsbCount").textContent = r.aircraft || 0;
+  airAlerts(r.alerts || []);
   pill.title = `ADS-B on — ${r.aircraft || 0} aircraft, ${r.aircraft_located || 0} with a position (click to view)`;
 }
 $("adsbPill").onclick = () => openDev("adsb");
+// Notification for government and news aircraft: once when one is first heard,
+// and again only after it has been gone for half an hour.
+const AIRN = {seen:new Map(), primed:false};
+const AIR_AGAIN_MS = 30 * 60e3;
+function showAirToast(a){
+  const box = $("watchBanner"); if(!box) return;
+  const el = document.createElement("div"), heli = a.category === "A7";
+  el.className = "wtoast watch";
+  el.innerHTML = `<span class="wt-ico">${heli ? "🚁" : "✈"}</span>
+    <div class="wt-main"><div class="wt-t">${AIR_GROUP[a.group][1]} ${heli ? "helicopter" : "aircraft"} — ${esc(a.owner)}</div>
+    <div class="wt-s">${[a.name, a.reg !== a.name && a.reg, a.acname, a.alt === "ground" ? "on the ground" : a.alt != null && fmt(a.alt) + " ft"].filter(Boolean).map(esc).join(" · ")}</div></div>
+    <button class="wt-x" aria-label="Dismiss">×</button>`;
+  el.querySelector(".wt-x").onclick = e => { e.stopPropagation(); el.remove(); };
+  el.onclick = () => { openAircraft(a.mac); el.remove(); };
+  tickerPush(el);
+}
+function airAlerts(items){
+  const now = Date.now();
+  let fresh = false;
+  for(const a of items){
+    const last = AIRN.seen.get(a.mac);
+    AIRN.seen.set(a.mac, now);
+    if(AIRN.primed && AIR_GROUP[a.group] && (last === undefined || now - last > AIR_AGAIN_MS)){ showAirToast(a); fresh = true; }
+  }
+  if(fresh && !WATCHN.muted) droneBeep();
+  AIRN.primed = true;
+}
 
 // --- One aircraft: everything readsb + the offline tar1090 database know ---
 const acDlg = $("acDlg");
@@ -3703,12 +3734,13 @@ function acRender(j){
   const cs = (a.flight || "").trim();
   $("acTitle").textContent = `✈ ${cs || db.registration || j.hex}`;
   $("acSub").textContent = [db.registration && cs ? db.registration : "", db.type_name || db.type_desc || db.type,
-                            db.operator || db.owner].filter(Boolean).join(" · ");
+                            db.group ? db.owner : db.operator || db.owner].filter(Boolean).join(" · ");
   const emerg = (a.emergency && a.emergency !== "none") ? ex.emergency
               : ["7500","7600","7700"].includes(a.squawk) ? ex.squawk : "";
   const badges = [
     j.live ? `<span class="live">● LIVE · heard ${since(j.last, now)}</span>` : `<span class="stale">last heard ${since(j.last, now)}</span>`,
     db.military ? `<span class="mil">MILITARY</span>` : "",
+    db.group ? `<span class="flag">${AIR_GROUP[db.group][1]}</span>` : "",
     emerg ? `<span class="emerg">⚠ ${esc(String(emerg).toUpperCase())}</span>` : "",
     db.interesting ? `<span class="flag">Interesting</span>` : "",
     db.pia ? `<span class="flag">PIA (privacy address)</span>` : "",

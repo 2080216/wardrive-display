@@ -4,6 +4,10 @@ country and military flag for an ICAO hex address, from the database tar1090
 installs (wiedehopf/tar1090-db, gzipped JSON split by hex prefix), plus the
 plain-language meaning of the codes readsb reports.
 
+Owner groups (federal, state, county, city, other government, news helicopters) come
+from data/owner_aircraft.json.gz, built from the FAA registry by
+bin/build-owner-aircraft.py. US aircraft only.
+
 Nothing here goes online. If tar1090 isn't installed the lookup just returns
 what readsb itself knows. Set a different folder with [radios] aircraft_db.
 
@@ -19,6 +23,8 @@ import threading
 
 DB_DIRS = ("/usr/local/share/tar1090/git-db/db", "/usr/share/tar1090/git-db/db",
            "/usr/local/share/tar1090/html/db2")
+OWNERS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "owner_aircraft.json.gz")
+OWNER_GROUPS = ("federal", "state", "county", "city", "other", "news")
 FLAGS_GLOBS = ("/usr/local/share/tar1090/html/flags*.js", "/usr/share/tar1090/html/flags*.js")
 
 CATEGORY = {
@@ -72,6 +78,7 @@ class AircraftDB:
         self._ops = None
         self._mil = None
         self._countries = None
+        self._owners = None
 
     @property
     def available(self):
@@ -136,7 +143,18 @@ class AircraftDB:
                 return name, code
         return "", ""
 
+    def _owner(self, hexid):
+        """(group, owner name) of a government or news aircraft, else ("", "")."""
+        if self._owners is None:
+            self._owners = _load_gz_json(OWNERS_FILE) or {}
+        try:
+            group, name = self._owners["owners"][self._owners["aircraft"][hexid]]
+            return group, name
+        except (KeyError, IndexError, TypeError, ValueError):
+            return "", ""
+
     def lookup(self, hexid, callsign=""):
+        real = not (hexid or "").startswith("~")     # "~" = not an ICAO address
         hexid = (hexid or "").strip().upper().lstrip("~")
         out = {"db": self.available}
         try:
@@ -156,6 +174,9 @@ class AircraftDB:
                 out["year"] = rec[5]
         out["military"] = bool(out.get("military")) or (self._military_range(n) if self.dir else False)
         out["country"], out["country_code"] = self._country(n)
+        out["group"], owner = self._owner(hexid) if real else ("", "")
+        if owner:
+            out["owner"] = owner
         typ = out.get("type")
         if typ:
             t = self._aux("types").get(typ)

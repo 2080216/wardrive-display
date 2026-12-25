@@ -588,6 +588,17 @@ remembered across restarts (`radios.json`):
   `adsb_json`. Only one program can use a dongle, so while this
   card is on, Kismet's own SDR cards for it (`rtladsb-0`, `rtl433-0`) are locked.
 
+**Government and news aircraft.** When one is first heard, a notification scrolls by
+with its owner, e.g. "State government aircraft — Iowa State Patrol"; tap it for the
+details. The same aircraft notifies again only after half an hour out of range. The
+aircraft list marks them and can filter them. Owners come from an offline list of US
+aircraft (`data/owner_aircraft.json.gz`) made from the FAA registry: federal, state,
+county, city, other local government (tribes, districts, airports), and TV news
+helicopters. Schools are left out. An aircraft registered to a holding company or
+leased under another name can't be recognised. Choose groups with
+`[radios] aircraft_alerts` (e.g. `state, county, city, news`; `off` for none). Refresh
+the list with `python3 bin/build-owner-aircraft.py`.
+
 **Saved with the drive.** Kismet's logs hold WiFi and Bluetooth only, so
 `radiolog.py` saves these next to them, under the same kind of name:
 
