@@ -2015,6 +2015,12 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 ok, msg = False, f"could not change bands ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/adapters/name":
+            body = self._local_json()
+            if body is None:
+                return
+            ok, msg = adapters.set_name(body.get("name"), body.get("nick"))
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
         elif self.path in ("/api/engage/start", "/api/engage/stop"):
             body = self._local_json()  # transmits / changes radios: only from this laptop
             if body is None:

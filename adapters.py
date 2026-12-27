@@ -17,9 +17,14 @@ closes the source. Nothing here touches the hardware directly.
 Standard library only.
 """
 
+import array
+import fcntl
+import glob
 import json
 import os
 import re
+import socket
+import struct
 import subprocess
 import threading
 import time
@@ -210,6 +215,96 @@ def bands_load():
         return {k: [b for b in BANDS if b in v] for k, v in d.items() if isinstance(v, list)}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+# Names you give your adapters on the strip: {"00:c0:ca:..": "Alfa"}. Keyed by
+# the hardware's own addresses, so a name follows the adapter across ports,
+# interface numbers and machines (copy the file). A stick with WiFi and
+# Bluetooth is one adapter: naming either half names both.
+NAMES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "adapter-names.json")
+MAX_NAME = 24
+_names_lock = threading.Lock()
+
+
+def names_load():
+    try:
+        with open(NAMES_FILE) as fh:
+            d = json.load(fh)
+        return {k.lower(): v for k, v in d.items() if isinstance(v, str) and v}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def _wifi_mac(name):
+    """A WiFi card's permanent MAC (ethtool GPERMADDR): the current address can
+    be a random one set by NetworkManager. Falls back to the current address."""
+    try:
+        buf = array.array("B", struct.pack("II", 0x20, 32) + bytes(32))
+        req = struct.pack("16sP", name.encode()[:15], buf.buffer_info()[0]) + bytes(16)
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            fcntl.ioctl(s, 0x8946, req)  # SIOCETHTOOL
+        mac = buf.tobytes()[8:14]
+        if any(mac):
+            return mac.hex(":")
+    except (OSError, ValueError):
+        pass
+    return _read(f"/sys/class/net/{name}/address").lower()
+
+
+def _bt_mac(name):
+    """A Bluetooth radio's address (HCIGETDEVINFO), or "" if it can't be read."""
+    try:
+        buf = bytearray(struct.pack("H", int(name[3:])) + bytes(126))
+        with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as s:
+            fcntl.ioctl(s, 0x800448d3, buf)
+        mac = bytes(buf[10:16])[::-1]
+        return mac.hex(":") if any(mac) else ""
+    except (OSError, ValueError, AttributeError):  # AttributeError: Python without Bluetooth
+        return ""
+
+
+def device_macs(name):
+    """Every address of the physical adapter behind an interface: its own, plus
+    the other half's when WiFi and Bluetooth share one USB device. The machine's
+    own (non-USB) radios count as one adapter."""
+    bt = bool(re.fullmatch(r"hci\d+", name))
+    dev = os.path.realpath(f"/sys/class/{'bluetooth' if bt else 'net'}/{name}/device")
+    if not _SAFE_NAME.match(name) or not os.path.exists(dev):
+        return []
+    macs = [_bt_mac(name) if bt else _wifi_mac(name)]
+    usb = os.path.dirname(dev)  # .../3-2.3/3-2.3:1.0 -> the USB device itself
+    if os.path.exists(os.path.join(usb, "idVendor")):
+        base = glob.escape(usb) + "/*/"
+        macs += [_wifi_mac(os.path.basename(p)) for p in sorted(glob.glob(base + "net/*"))]
+        macs += [_bt_mac(os.path.basename(p)) for p in sorted(glob.glob(base + "bluetooth/hci*"))]
+    elif "/usb" not in dev:
+        for p in sorted(glob.glob("/sys/class/net/*/phy80211") + glob.glob("/sys/class/bluetooth/hci*/device")):
+            n = os.path.basename(os.path.dirname(p))
+            if "/usb" not in os.path.realpath(os.path.join(os.path.dirname(p), "device")):
+                macs.append(_bt_mac(n) if "/bluetooth/" in p else _wifi_mac(n))
+    return [m for m in dict.fromkeys(macs) if m]
+
+
+def set_name(name, nick):
+    """Name the physical adapter behind an interface ("" clears it). (ok, msg)."""
+    macs = device_macs(str(name or ""))
+    if not macs:
+        return False, "can't tell which adapter this is, is it still plugged in?"
+    nick = " ".join("".join(c if c.isprintable() else " " for c in str(nick or "")).split())[:MAX_NAME].strip()
+    try:
+        with _names_lock:
+            saved = names_load()
+            for m in macs:
+                saved.pop(m, None)
+                if nick:
+                    saved[m] = nick
+            tmp = NAMES_FILE + ".tmp"
+            with open(tmp, "w") as fh:
+                json.dump(saved, fh, indent=1, ensure_ascii=False)
+            os.replace(tmp, NAMES_FILE)
+    except OSError as e:
+        return False, f"couldn't save the name ({e.strerror})"
+    return True, nick
 
 
 def _phy_info(phy):
@@ -466,6 +561,7 @@ def collect(kismet_get, kismet_online, kismet_post=None):
     """Merged adapter list for the dashboard."""
     local = scan_local()
     saved = bands_load()
+    names = names_load()
     rows = {}
     order = []
 
@@ -602,6 +698,10 @@ def collect(kismet_get, kismet_online, kismet_post=None):
     out = sorted((rows[n] for n in order), key=lambda r: (kind_order.get(r["kind"], 9), r["name"]))
     for r in out:
         r["can_toggle"] = kismet_online and (r["kismet_can_use"] or bool(r["uuid"]))
+        macs = device_macs(r["name"]) if r["kind"] in ("wifi", "bluetooth") else []
+        r["can_name"] = bool(macs)
+        r["device"] = min(macs, default="")  # same for both halves: one card on the strip
+        r["nick"] = next((names[m] for m in macs if m in names), "")
     return {"kismet_online": kismet_online, "error": error, "adapters": out}
 
 

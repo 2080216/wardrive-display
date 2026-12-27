@@ -551,6 +551,12 @@ lacks or its region setting doesn't allow are crossed out, and one band always
 stays on. 6 GHz adds up to 59 channels, so a card scanning all three takes much
 longer per sweep. Cards you haven't set use `wifi_bands` under `[capture]`.
 
+A stick with both WiFi and Bluetooth is one card, with a switch for each half.
+**Tap the top of the card to name the adapter** ("Alfa", "Panda 1"). The buttons in
+that window build a name without a keyboard. Names go by the adapter's own MAC
+(`adapter-names.json`, git-ignored), so they stay right whatever port or `wlan`
+number it gets; copy that file to your other machines to use the same names there.
+
 To make one adapter scan faster than the rest, set `hop_rates` under `[capture]`,
 for example `hop_rates = wlan2:8` (channels per second). It goes by interface
 name, so it applies to whichever card is `wlan2`. Relaunch to use a new value.

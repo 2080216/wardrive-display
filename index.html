@@ -380,6 +380,20 @@
   .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.lora{--accent:var(--wardrift)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0;flex:1}
   .ad .aname{color:var(--dim);font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
+  /* one card per physical adapter: its name, then its WiFi and Bluetooth halves */
+  .ad.group{flex-direction:column;align-items:stretch;gap:0;padding-bottom:5px}
+  .adpart{--accent:var(--dim);display:flex;align-items:center;gap:6px;min-width:0;padding-top:4px}
+  .adpart + .adpart{margin-top:5px;border-top:1px solid rgba(255,255,255,.07)}
+  .adpart.wifi{--accent:var(--wifi)} .adpart.bluetooth{--accent:var(--bt)}
+  .ad .nick{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;padding:4px 0 3px;font-size:13px;font-weight:800;color:var(--dim);
+            overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .ad .nick span{color:var(--dim);font-weight:400;font-size:11px}
+  .ad .nick.set{color:var(--ink)} .ad .nick:not(.set){font-weight:600;font-size:12px}
+  .ad .nick:focus-visible{outline:2px solid var(--accent);outline-offset:-1px;border-radius:4px}
+  #nameDlg{width:min(520px,calc(100vw - 32px))}
+  #nameDlg .acts button{min-height:42px;padding:6px 20px;font-size:15px}
+  .namechips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+  .namechips .lchip{min-height:42px;min-width:46px;padding:6px 14px;font-size:15px}
   .ad .aname .k{color:var(--accent);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
   .ad .astat{color:var(--dim);font-size:10px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .ad .astat.on{color:var(--miles)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
@@ -787,6 +801,7 @@
                    align-items:center;justify-content:center}
     .controls .ctl.apiface{flex:1 1 110px;width:110px;max-width:190px;font-size:15px}
     .adsum,.adhide{font-size:16px;padding:9px 18px}
+    .ad .nick{font-size:15px;padding:7px 0 6px} .ad .nick:not(.set){font-size:14px}
     .grid{gap:10px}
     .tile{min-height:160px;padding:12px 20px}
     .tile.short{min-height:105px;padding-top:10px;padding-bottom:10px}
@@ -1085,6 +1100,18 @@
     </div>
     <div class="btbody" id="wlBody"></div>
     <div class="btfoot"><b>Whitelisted</b> devices are skipped by the surveillance, tracker and drone detections — no flag, no notification, not counted. <b>Muted</b> devices are still flagged and listed, just without a pop-up or sound. Add your own AirTag, phone or home Wi-Fi, or tick devices in the WiFi / Bluetooth lists.</div>
+  </dialog>
+  <dialog id="nameDlg" aria-labelledby="nameTitle">
+    <h2 id="nameTitle">Name adapter</h2>
+    <input id="nameIn" maxlength="24" placeholder="e.g. Panda 1" spellcheck="false" autocomplete="off" aria-label="Adapter name">
+    <div class="namechips" id="nameChips">
+      <button class="lchip">Alfa</button><button class="lchip">Panda</button><button class="lchip">HackerGadgets</button><button class="lchip">Realtek</button><button class="lchip">Truck</button><button class="lchip">Built-in</button>
+      <button class="lchip">1</button><button class="lchip">2</button><button class="lchip">3</button><button class="lchip">4</button>
+      <button class="lchip" id="nameClear">Clear</button>
+    </div>
+    <div class="note">Covers both the WiFi and Bluetooth side of the adapter, in any port. Save it empty to go back to the plain name.</div>
+    <div class="derr" id="nameErr"></div>
+    <div class="acts"><button id="nameCancel">Cancel</button><button class="save" id="nameSave">Save</button></div>
   </dialog>
   <dialog class="engdlg" id="engDlg" aria-labelledby="engTitle">
     <h2 id="engTitle">Authorized engagement</h2>
@@ -2079,7 +2106,7 @@ async function engAdapters(sel){
   const cur = sel.value;
   sel.innerHTML = list.length ? list.map(a => {
     const busy = a.active && a.running;
-    return `<option value="${esc(a.name)}"${busy ? " data-busy=1" : ""}>${esc(a.name)}${busy ? " — in use by Kismet (turn off first)" : a.monitor === false ? " — no monitor mode" : ""}</option>`;
+    return `<option value="${esc(a.name)}"${busy ? " data-busy=1" : ""}>${esc(adLabel(a))}${busy ? " — in use by Kismet (turn off first)" : a.monitor === false ? " — no monitor mode" : ""}</option>`;
   }).join("") : `<option value="">no external WiFi adapter found</option>`;
   if(cur) sel.value = cur;
 }
@@ -2584,11 +2611,34 @@ function bandRow(a){
       aria-pressed="${act}" aria-label="${esc(tip)}" title="${esc(tip)}" ${has && !busyAd.has(a.name) ? "" : "disabled"}>${b}</button>`;
   }).join("") + `</div>`;
 }
+const adLabel = a => a.nick ? `${a.nick} (${a.name})` : a.name;
+const nameDlg = $("nameDlg");
+let nameFor = "";
+function openName(name, nick){
+  nameFor = name;
+  $("nameTitle").textContent = `Name ${name}`;
+  $("nameIn").value = nick; $("nameErr").textContent = "";
+  nameDlg.showModal();
+}
+async function saveName(){
+  let res;
+  try{ res = await postJSON("/api/adapters/name", {name: nameFor, nick: $("nameIn").value}); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  if(!res.ok){ $("nameErr").textContent = res.message || res.error || "failed"; return; }
+  nameDlg.close(); adOpen = true; loadAdapters();
+}
+$("nameChips").addEventListener("click", ev => {
+  const b = ev.target.closest("button"), i = $("nameIn"); if(!b) return;
+  i.value = b.id === "nameClear" ? "" : `${i.value.trim()} ${b.textContent}`.trim().slice(0, i.maxLength);
+});
+$("nameSave").onclick = saveName;
+$("nameCancel").onclick = () => nameDlg.close();
+$("nameIn").addEventListener("keydown", ev => { if(ev.key === "Enter"){ ev.preventDefault(); saveName(); } });
 async function loadAdapters(){
   let j;
   try{ j = await (await fetch("/api/adapters",{cache:"no-store"})).json(); }catch(e){ return; }
   const list = j.adapters || [];
-  const cards = list.map(a => {
+  const rows = list.map(a => {
     const [cls, text] = adStatus(a);
     const on = a.active && !a.error;
     const dot = a.extra ? (a.active ? (a.stat_cls === "bad" ? "bad" : a.running ? "on" : "") : "")
@@ -2602,10 +2652,11 @@ async function loadAdapters(){
       `It sits out for ${qLeft(q.left)} more, then rejoins automatically. ` +
       `Strike ${q.strikes}: the wait doubles each repeat, up to 60 min. Switch it on to bring it back now.` : "";
     const badge = q ? `<span class="qbadge" title="${esc(qtip)}">⏸ ${qLeft(q.left)}</span>` : "";
-    return `<div class="ad ${esc(a.kind)}${q ? " quar" : ""}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
+    // `part`: one half (WiFi / Bluetooth) of a card that has the adapter's name on top
+    const html = part => `<div class="${part ? "adpart" : "ad"} ${esc(a.kind)}${q ? " quar" : ""}" title="${esc(a.name)} · ${esc(a.driver||a.label)}${a.usb?" · USB":""}">
       <span class="sdot ${dot}"></span>
       <div class="ainfo">
-        <div class="aname">${esc(a.name)} <span class="k">${esc(KIND[a.kind]||a.kind)}${(a.kind==="sdr"||a.kind==="lora")&&a.label&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
+        <div class="aname"><span>${esc(a.name)}</span> <span class="k">${esc(KIND[a.kind]||a.kind)}${(a.kind==="sdr"||a.kind==="lora")&&a.label&&a.label!=="SDR"?" · "+esc(a.label):""}</span>${badge}</div>
         <div class="astat ${cls}" title="${esc(cls === "on" ? "capturing · " + text : text)}">${esc(text)}</div>
         ${sigLine(a)}
         ${bandRow(a)}
@@ -2614,6 +2665,21 @@ async function loadAdapters(){
         data-name="${esc(a.name)}" data-on="${on}" data-warn="${esc(a.kind==="wifi"&&a.monitor===false?a.note:"")}"
         data-quar="${q ? esc(qLeft(q.left)) : ""}"
         aria-label="${esc(tip)}" title="${esc(tip)}" ${a.can_toggle && !busyAd.has(a.name) ? "" : "disabled"}></button>
+    </div>`;
+    return {a, html};
+  });
+  // One card per physical adapter: its WiFi and Bluetooth halves together.
+  const groups = new Map();
+  for(const c of rows){
+    const key = c.a.can_name && c.a.device ? "dev:" + c.a.device : "if:" + c.a.name;
+    groups.set(key, [...(groups.get(key) || []), c]);
+  }
+  const cards = [...groups].map(([key, g]) => {
+    if(key.startsWith("if:")) return g[0].html(false);
+    const {name, nick} = g[0].a, tip = `Name this adapter (${g.map(c => c.a.name).join(" + ")})`;
+    return `<div class="ad group ${esc(g[0].a.kind)}${g.some(c => c.a.quarantine) ? " quar" : ""}">
+      <button class="nick${nick ? " set" : ""}" data-name="${esc(name)}" data-nick="${esc(nick)}" title="${esc(tip)}">${nick ? esc(nick) : "Tap to name"}<span aria-hidden="true"> ✎</span></button>
+      ${g.map(c => c.html(true)).join("")}
     </div>`;
   }).join("");
   const note = !list.length ? `<span class="adnote">No WiFi, Bluetooth or SDR adapters found.</span>`
@@ -2630,7 +2696,7 @@ async function loadAdapters(){
   }
   const hide = healthy && adOpen ? `<button class="adhide" title="Fold the adapters away">Hide ▴</button>` : "";
   $("adapters").innerHTML = `<span class="alabel">Adapters</span>${hide}` +
-    (list.length ? `<div class="adlist" style="--n:${list.length}">${cards}</div>` : "") +
+    (list.length ? `<div class="adlist" style="--n:${groups.size}">${cards}</div>` : "") +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
 }
 async function setBand(b){
@@ -2650,6 +2716,8 @@ async function setBand(b){
 $("adapters").addEventListener("click", async ev => {
   if(ev.target.closest(".adsum")){ adOpen = true; loadAdapters(); return; }
   if(ev.target.closest(".adhide")){ adOpen = false; loadAdapters(); return; }
+  const nb = ev.target.closest(".nick");
+  if(nb){ openName(nb.dataset.name, nb.dataset.nick); return; }
   const bb = ev.target.closest(".bandbtn");
   if(bb){ if(!bb.disabled) setBand(bb); return; }
   const b = ev.target.closest(".switch"); if(!b || b.disabled) return;

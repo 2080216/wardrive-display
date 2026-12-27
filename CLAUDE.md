@@ -120,7 +120,7 @@ and at session end the supervisor combines the drive's split logs with
   the equivalent env vars. `config.ini` is git-ignored (it holds secrets).
 - **Git-ignored runtime/state** (don't commit, don't rely on their presence):
   `state.json`, `days/`, `track.json`, `drives.csv`, `tile-cache/`, `quarantine.json`,
-  `ap-hold.json`, `adapter-bands.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
+  `ap-hold.json`, `adapter-bands.json`, `adapter-names.json`, `whitelist.json`, `engagements.log`, `engagements/`, `.server.log`,
   `radios.json`, `*-uploads.json`, `supervise.json` (the supervisor's run record: starts, crashes, logs, merge
   result; `server.py` reads it to show restarts and data gaps).
 

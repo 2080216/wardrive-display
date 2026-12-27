@@ -17,6 +17,8 @@ quarantine.json
 quarantine.json.tmp
 adapter-bands.json
 adapter-bands.json.tmp
+adapter-names.json
+adapter-names.json.tmp
 ap-hold.json
 ap-hold.json.tmp
 supervise.json
