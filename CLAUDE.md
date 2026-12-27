@@ -22,7 +22,9 @@ python3 server.py            # serves http://localhost:8008
 
 - `bin/start-wardrive.sh` is the one-click launcher: it starts the display,
   opens it as an app window (`bin/open-dashboard.sh`: Chromium-family `--app=`,
-  else a normal tab), and launches Kismet under `bin/kismet-supervise.py`.
+  else a normal tab), and launches Kismet under `bin/kismet-supervise.py` once
+  the Start button (`/api/start`, or `[capture] autostart`) makes the file named
+  in `WARDRIVE_START_FILE`.
   `app/` holds the web-app manifest + icon, served under `/app/`.
 - `bin/wardrive.desktop` is the KDE menu/taskbar icon that runs the launcher.
 - Kismet login is read from `config.ini` `[kismet]` or `KISMET_USER` / `KISMET_PASS`.
@@ -77,7 +79,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `battery.py` | Battery level for the full-screen clock/battery (`.hud` in `index.html`; `battery` in `/api/stats`): uconsole-powerguard's file, the X1201 board, or sysfs. Own thread. `open_screen()` (local-only `POST /api/battery/screen`) starts pi16's battery animation, `lowbatt.py --status`. |
 | `csvupload.py` | WiGLE (`/api/wigle/upload`) and Wardrift (`/api/wardrift/upload`) tabs of the Upload window: subclasses of `wdgupload.Uploader`, WigleCSV logs only. WiGLE uses the Rankings token; Wardrift needs `[wardrift] api_key` (`/api/wardrift/key`), since its login only reads standings. Sent state in `wigle-uploads.json` / `wardrift-uploads.json`. |
 | `logshelf.py` | Moves a WigleCSV log to the uploaded folder once every site with an account has all of it (`Uploader.finished()`); runs after an upload and at display start, never on the drive in progress. Small drives are deleted by `bin/clean-logs.py` at launch (`[capture] delete_under_kb`). |
-| `wdgupload.py` | The **Upload** button (`/api/wdgwars/upload`, POST local-only): WigleCSV logs to `/api/v2/upload-csv`, aircraft + mesh to the HMAC-signed `/endpoint/upload/`. User-pressed only, own thread, never automatic. Sent state per API key in `wdgwars-uploads.json` (CSV byte offsets, ICAO / node ids). |
+| `wdgupload.py` | The **Upload** button (`/api/wdgwars/upload`, POST local-only): WigleCSV logs to `/api/v2/upload-csv`, aircraft + mesh to the HMAC-signed `/endpoint/upload/`. User-pressed only, own thread, never automatic. A live log is sent up to its size when its turn starts, never chased. `/api/stop` answers 409 while an upload runs unless the body has `cut_uploads: true`; the page warns first (`stopTap()`). Sent state per API key in `wdgwars-uploads.json` (CSV byte offsets, ICAO / node ids). |
 | `aircraftdb.py` | Offline ICAO-hex lookup (registration, type, operator from callsign, country, military) from tar1090's gzipped JSON db + plain-language readsb codes. Used by `radios.py` for the list and `/api/adsb/info?hex=` (aircraft detail window). Also the owner group (federal/state/county/city/other/news) from `data/owner_aircraft.json.gz`, built by `bin/build-owner-aircraft.py` from the FAA registry; `summary()["alerts"]` drives the notifications (`airAlerts` in index.html). |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
 | `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |

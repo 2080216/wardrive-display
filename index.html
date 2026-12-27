@@ -100,6 +100,8 @@
   .ctl.pause{color:var(--gps);border-color:color-mix(in srgb,var(--gps) 45%,var(--edge))}
   .ctl.pause:hover{border-color:var(--gps)}
   .ctl.pause.active{background:color-mix(in srgb,var(--gps) 16%,transparent)}
+  .ctl.start{color:var(--miles);border-color:color-mix(in srgb,var(--miles) 55%,var(--edge));
+             background:color-mix(in srgb,var(--miles) 15%,transparent)}
   .ctl.stop{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 45%,var(--edge))}
   .ctl.stop:hover{border-color:var(--bad)}
   /* two-tap confirm: see twoTap() */
@@ -823,6 +825,7 @@
     <div class="controls">
       <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="field hotspot">📶 AP</button>
       <select id="apiface" class="ctl apiface" title="Which adapter hosts the hotspot" hidden></select>
+      <button id="startbtn" class="ctl start" hidden>Start</button>
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
       <button id="engbtn" class="ctl" aria-haspopup="dialog" hidden>Engagement</button>
@@ -1210,7 +1213,7 @@ function twoTap(key, find, why = ""){
   return false;
 }
 const fmt = n => Number(n).toLocaleString("en-US");
-let stopped = false, paused = false;
+let stopped = false, paused = false, waiting = false, starting = 0;   // waiting: opened, not scanning yet
 
 function setPausedUI(p){
   paused = p;
@@ -1219,6 +1222,7 @@ function setPausedUI(p){
   const tag = $("livetag");
   tag.classList.remove("paused","stopped");
   if(stopped){ tag.textContent = "STOPPED"; tag.classList.add("stopped"); }
+  else if(waiting){ tag.textContent = "NOT SCANNING"; tag.classList.add("paused"); }
   else if(p){ tag.textContent = "PAUSED"; tag.classList.add("paused"); }
   else { tag.textContent = "LIVE"; }
 }
@@ -1228,7 +1232,7 @@ let remoteUI = null;
 function setRemoteUI(remote){
   if(remote === remoteUI) return;
   remoteUI = remote;
-  for(const id of ["pausebtn", "stopbtn"]){
+  for(const id of ["startbtn", "pausebtn", "stopbtn"]){
     const b = $(id);
     b.disabled = remote;
     b.title = remote ? "Only works on the wardrive laptop" : "";
@@ -1303,15 +1307,45 @@ $("apbtn").onclick = async () => {
   if(res.ap) setApUI(res.ap); else { b.disabled = false; b.textContent = prev; }
   if(res.ok === false && res.error) $("errbox").textContent = res.error;
 };
+// Wardrive opens without scanning; Start launches Kismet and begins the drive.
+function setWaitingUI(w){
+  if(w === waiting) return;
+  waiting = w;
+  $("startbtn").hidden = !w; $("pausebtn").hidden = w;
+  setPausedUI(paused);
+}
+$("startbtn").onclick = async () => {
+  const b = $("startbtn");
+  if(stopped || b.disabled) return;
+  b.disabled = true;
+  let r = {};
+  try{ r = await postJSON("/api/start", {}); }catch(e){}
+  b.disabled = false;
+  if(!r.ok){ tapNote("Not started: " + (r.error || "display server unreachable")); return; }
+  starting = Date.now();
+  setWaitingUI(false);
+  $("statustxt").textContent = "starting Kismet…";
+};
 $("pausebtn").onclick = async () => {
   if(stopped) return;
   try{ const r = await fetch("/api/pause",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"}); setPausedUI((await r.json()).paused); }catch(e){}
 };
+// Stopping also ends a running upload, so the first tap says so. An upload that
+// starts between the two taps gets its own warning (another twoTap key).
+let uploads = [];   // [{site, step}], from /api/stats
+function stopTap(){
+  const names = uploads.map(u => u.site), many = names.length > 1;
+  const step = !many && names.length && /^log \d+ of \d+/.exec(uploads[0].step);
+  return twoTap("stop:" + (names.length ? "uploading" : ""), () => $("stopbtn"), names.length
+    ? `⚠ Still uploading to ${names.join(" and ")}${step ? ` (${step[0]})` : ""}. Stopping now cuts ${many ? "them" : "it"} off; logs that aren't sent yet stay on the Upload list.` : "");
+}
 $("stopbtn").onclick = async () => {
   if(stopped) return;
-  if(!twoTap("stop", () => $("stopbtn"))) return;
+  if(!stopTap()) return;
   let res = {};
-  try{ res = await (await fetch("/api/stop",{method:"POST", headers:{"Content-Type":"application/json"}, body:"{}"})).json(); }catch(e){}
+  try{ res = await (await fetch("/api/stop",{method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({cut_uploads: uploads.length > 0})})).json(); }catch(e){}
+  if(res.uploads){ uploads = res.uploads; stopTap(); return; }   // one had just started
   stopped = true;
   $("dot").className = "dot";
   const k = res.kismet;
@@ -1369,6 +1403,10 @@ async function tick(){
     const s = await r.json();
     const online = s.online;
     if(s.paused !== paused) setPausedUI(s.paused);
+    uploads = s.uploads || [];
+    if(online) starting = 0;
+    const booting = starting && Date.now() - starting < 30000;   // Kismet takes a few seconds
+    setWaitingUI(s.scan === "waiting" && !online && !booting);
     hudBattery(s.battery, s.local);
     setRemoteUI(!s.local);
     setApUI(s.ap);
@@ -1378,7 +1416,8 @@ async function tick(){
       `<a href="${esc(a.url)}" title="Open this on a phone or tablet on the same network (${esc(a.iface)})">${esc(a.ip)}:${location.port || 80}</a>`).join(" · ") : "";
     if(lu.dataset.v !== lanHtml){ lu.dataset.v = lanHtml; lu.innerHTML = lanHtml; lu.hidden = !lanHtml; }
     $("dot").className = "dot" + (online ? " ok" : "");
-    $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url) : kismetDownText(s.health);
+    $("statustxt").textContent = online ? ("Kismet online · " + s.kismet_url)
+      : waiting ? "Not scanning · press Start to begin a drive" : booting ? "starting Kismet…" : kismetDownText(s.health);
     updateHealth(s.health);
 
     $("wifi").textContent  = fmt(s.wifi);
@@ -1416,7 +1455,7 @@ async function tick(){
       const age = Math.max(0, Math.round(Date.now()/1000 - s.updated));
       $("age").textContent = age<2 ? "just now" : age+"s ago";
     }
-    $("errbox").textContent = (!online && s.error) ? s.error : "";
+    $("errbox").textContent = (!online && !waiting && !booting && s.error) ? s.error : "";
   }catch(e){
     $("dot").className = "dot";
     $("statustxt").textContent = "display server unreachable";
@@ -2646,7 +2685,7 @@ async function loadAdapters(){
     const tip = a.extra ? (on ? `Stop the ${a.label} scan` : `Start the ${a.label} scan`)
               : a.can_toggle ? (on ? `Stop capturing on ${a.name}` : `Capture on ${a.name}`)
                              : a.note === "SDR in use by adsb" ? "Only one program can use the SDR. Switch the adsb card off to use this one"
-                             : "Start Kismet to activate adapters";
+                             : waiting ? "Press Start to use the adapters" : "Start Kismet to activate adapters";
     const q = a.quarantine;
     const qtip = q ? `Kismet crashed after this adapter's capture failed${q.why ? ` (${q.why})` : ""}. ` +
       `It sits out for ${qLeft(q.left)} more, then rejoins automatically. ` +
@@ -2683,7 +2722,7 @@ async function loadAdapters(){
     </div>`;
   }).join("");
   const note = !list.length ? `<span class="adnote">No WiFi, Bluetooth or SDR adapters found.</span>`
-    : !j.kismet_online ? `<span class="adnote">Start Kismet to switch adapters on and off.</span>` : "";
+    : !j.kismet_online ? `<span class="adnote">${waiting ? "Press Start" : "Start Kismet"} to switch adapters on and off.</span>` : "";
   const err = adMsg || j.error;
   const capturing = list.filter(a => !a.extra && a.active && a.running && !a.error).length;
   const healthy = j.kismet_online && capturing > 0 && !err && !list.some(adProblem);
@@ -2807,7 +2846,7 @@ function renderUpload(){
       (run ? `<div class="uprow off"><span class="m">…</span><span class="n">Sending ${esc(job.step)}</span></div>` : "") ||
       `<div class="uprow off"><span class="n">There was nothing new to send.</span></div>`;
     const bad = job.lines.filter(l => !l.ok).length;
-    msg.textContent = run ? "You can close this window; the upload keeps going while Wardrive runs."
+    msg.textContent = run ? "You can close this window; the upload keeps going until it's done or you press Stop."
       : bad ? "Finished with problems. What wasn't accepted stays on the list." : "Finished.";
     go.textContent = run ? "Uploading…" : "Back to list"; go.disabled = run;
     return;

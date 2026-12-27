@@ -65,6 +65,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 STATE_FILE = os.path.join(HERE, "state.json")
 TRACK_FILE = os.path.join(HERE, "track.json")
 SUPERVISE_FILE = os.path.join(HERE, "supervise.json")  # written by bin/kismet-supervise.py
+# bin/start-wardrive.sh opens the dashboard first and starts Kismet once this file
+# exists: the Start button makes it (scan_start). Unset when run without the launcher.
+START_FILE = os.environ.get("WARDRIVE_START_FILE", "")
 DRIVES_LOG = os.path.join(HERE, "drives.csv")
 # Devices the user has chosen to ignore in detections (git-ignored).
 allowlist.init(os.path.join(HERE, "whitelist.json"))
@@ -1766,6 +1769,12 @@ UPLOADERS = {
 SHELF = logshelf.Shelf(lambda: UPLOADERS.values(), lambda: _footprint_scopes()["uploaded"][0][0], _supervise_rec)
 UPLOAD_PATHS = {f"/api/{site}/upload": up for site, up in UPLOADERS.items()}
 
+
+def uploads_running():
+    """[{"site", "step"}] of the uploads that stopping the display would cut off."""
+    return [{"site": up.SITE, "step": step} for up in UPLOADERS.values() for step in [up.running()] if step]
+
+
 # Per-day / all-time unique WiFi + Bluetooth counts from the same logs plus the
 # display's own daily record (totals.py, daylog.py). Own thread, started on the first /api/totals request.
 TOTALS = totals.Totals(lambda: FOOT._files("latest") + FOOT._files("uploaded") + DAYLOG.files())
@@ -1943,6 +1952,11 @@ class Handler(BaseHTTPRequestHandler):
             FOX.touch()
             ok = FOX.set_target(str(body.get("key") or ""))
             self._send(200 if ok else 404, json.dumps({"ok": ok}))
+        elif self.path == "/api/start":
+            if self._local_json() is None:  # only from this laptop
+                return
+            ok, err = scan_start()
+            self._send(200 if ok else 400, json.dumps({"ok": ok, "error": err}))
         elif self.path == "/api/pause":
             if self._local_json() is None:  # only from this laptop
                 return
@@ -2117,7 +2131,12 @@ class Handler(BaseHTTPRequestHandler):
             ok, msg = ap_set(action)
             self._send(200, json.dumps({"ok": ok, "msg": msg, "ap": ap_summary(force=True)}))
         elif self.path == "/api/stop":
-            if self._local_json() is None:  # only from this laptop
+            body = self._local_json()       # only from this laptop
+            if body is None:
+                return
+            busy = uploads_running()
+            if busy and body.get("cut_uploads") is not True:   # the page asks first
+                self._send(409, json.dumps({"ok": False, "error": "an upload is still running", "uploads": busy}))
                 return
             row = log_drive("stop")
             kismet = kill_kismet()
@@ -2171,6 +2190,8 @@ class Handler(BaseHTTPRequestHandler):
             body["sky"] = SKY.snapshot()
             body["heading"] = heading_now()
             body["battery"] = BATTERY.snapshot()
+            body["uploads"] = uploads_running()
+            body["scan"] = "waiting" if scan_waiting() else "on"
             body["watch"] = watch_summary()
             body["trackers"] = trackers_summary()
             body["drones"] = drones_summary()
@@ -2310,6 +2331,25 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, json.dumps({"error": "not found"}))
 
 
+def scan_waiting():
+    """Is the launcher waiting for the Start button?"""
+    return bool(START_FILE) and not os.path.exists(START_FILE)
+
+
+def scan_start():
+    """Tell the launcher to start Kismet. Returns (ok, error)."""
+    global DRIVE_START
+    if not START_FILE:
+        return False, "Wardrive wasn't opened with its launcher, so start Kismet yourself"
+    if scan_waiting():
+        DRIVE_START = time.time()      # the drive begins now, not when the app was opened
+        try:
+            open(START_FILE, "w").close()
+        except OSError as e:
+            return False, f"couldn't start ({e.strerror})"
+    return True, None
+
+
 def _kismet_running():
     try:
         return subprocess.run(
@@ -2365,6 +2405,8 @@ class DashboardServer(ThreadingHTTPServer):
 
 def main():
     global _server
+    if START_FILE and _site_opt("capture", "autostart").lower() in ("1", "true", "yes", "on"):
+        scan_start()
     load_state()
     load_track()
     DAYLOG.start()

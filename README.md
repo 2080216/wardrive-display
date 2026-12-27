@@ -44,7 +44,8 @@ to `state.json` so it survives a restart mid-drive).
 
 ## One-click desktop launcher
 
-`bin/start-wardrive.sh` starts the display, opens the dashboard, and launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keeps
+`bin/start-wardrive.sh` starts the display and opens the dashboard. **Nothing scans until you press Start**, so you can
+open it just to upload finished drives (`autostart = true` under `[capture]` scans right away). Start launches Kismet in wardrive mode under `bin/kismet-supervise.py`, which keeps
 capture going on **whatever adapters are plugged in and working**:
 
 - **Opens the dashboard as an app**, in its own window with no tabs or address
@@ -780,6 +781,9 @@ Big logs are sent in parts (24 MB for WiGLE, 9.5 MB for Wardrift).
 - **WiFi + Bluetooth**: the `.wiglecsv` logs in your log folder (not its
   subfolders). Untick any you don't want to send. A log still being written is
   sent up to now; next time only the rows added since go up.
+- **Stop during an upload** cuts it off, so the first tap on Stop then says which
+  site is still being sent to; tap again to stop anyway. Closing the launcher
+  window doesn't ask.
 - **Aircraft** from the `.aircraft.json` files, and **mesh nodes** from the
   `.mesh.json` files, if they reported a position. The window says how many mesh
   nodes were heard without one; WDGWars can't place those on its map. Each is sent once per 30 days.

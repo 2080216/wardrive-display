@@ -268,6 +268,11 @@ class Uploader:
             out[kind] = {"new": len(rec), "no_position": nopos, "sent": len(sent[kind])}
         return out
 
+    def running(self):
+        """What is being sent right now, or "" when no upload is running."""
+        job = self.job
+        return (job["step"] or "finishing") if job and job["running"] else ""
+
     # sending -------------------------------------------------------------------
     def start(self, files, aircraft, mesh):
         """Returns (ok, msg). Runs in its own thread; follow it with status()."""
@@ -365,9 +370,12 @@ class Uploader:
         with open(f["path"], "rb") as fh:
             header = fh.readline() + fh.readline()
             pos, part = f["start"], 0
-            while True:
+            # Only up to where the log ends now: Kismet adds rows to the live log faster
+            # than they're sent, so chasing its end never got to the other logs.
+            end = os.path.getsize(f["path"])
+            while pos < end:
                 fh.seek(pos)
-                body = fh.read(self.PART_BYTES)
+                body = fh.read(min(self.PART_BYTES, end - pos))
                 body = body[:body.rfind(b"\n") + 1]    # whole rows; the log may still be growing
                 if not body:
                     break
