@@ -2934,11 +2934,12 @@ function openFlagged(){
 // Watch / threat / drone / tracker notifications scroll right-to-left across a
 // strip under the Miles and GPS tiles, one at a time, and close once they have
 // scrolled off. Tap one to open its list; Ignore and × still work, and the
-// next queued notification starts as soon as one closes. Holding a finger or
-// the mouse on it pauses the scroll.
+// next queued notification starts as soon as one closes. Holding a finger on it
+// or moving the mouse over it pauses the scroll, for TICK_HOLD_MS at most.
 const TICK = {q: [], cur: null};
 const TICK_PX_PER_S = 80;   // scroll speed
 const TICK_MAX_Q = 8;       // oldest waiting notifications are dropped past this
+const TICK_HOLD_MS = 8000;  // a resting pointer must never hold up the queue
 function tickerPush(el){
   TICK.q.push(el);
   while(TICK.q.length > TICK_MAX_Q) TICK.q.shift();
@@ -2956,8 +2957,20 @@ function tickerNext(){
   const anim = el.animate([{transform: `translateX(${from}px)`}, {transform: `translateX(${to}px)`}],
                           {duration: (from - to) / TICK_PX_PER_S * 1000, easing: "linear"});
   anim.onfinish = () => { if(TICK.cur === el) tickerNext(); };
-  el.addEventListener("pointerenter", () => anim.pause());
-  el.addEventListener("pointerleave", () => { if(anim.playState === "paused") anim.play(); });
+  // Not on pointerenter: after a tap on Ignore or ×, the next notification slides
+  // under the resting mouse / last tap point, which "enters" it and never leaves.
+  let hold = 0;
+  const resume = () => { clearTimeout(hold); if(TICK.cur === el && anim.playState === "paused") anim.play(); };
+  const pause = () => { clearTimeout(hold); anim.pause(); hold = setTimeout(resume, TICK_HOLD_MS); };
+  el.addEventListener("pointerdown", pause);
+  el.addEventListener("pointermove", e => { if(e.pointerType === "mouse" && (e.movementX || e.movementY)) pause(); });
+  el.addEventListener("pointerleave", resume);
+  el.addEventListener("pointercancel", resume);
+}
+// Close and un-queue every notification about a device (it was just whitelisted).
+function tickerDrop(mac){
+  TICK.q = TICK.q.filter(el => el.dataset.mac !== mac);
+  if(TICK.cur && TICK.cur.dataset.mac === mac) TICK.cur.remove();
 }
 // Ignore / × / tap remove the element: move on to the next one.
 new MutationObserver(() => {
@@ -2968,6 +2981,7 @@ function showWatchToast(it){
   const box = $("watchBanner"); if(!box) return;
   const el = document.createElement("div");
   el.className = "wtoast " + (it.sev === "high" ? "high" : "watch");
+  el.dataset.mac = it.mac;
   el.innerHTML = `<span class="wt-ico">${WATCH_ICON[it.cat] || "⚠"}</span>
     <div class="wt-main"><div class="wt-t">${esc(it.label)} detected nearby</div>
     <div class="wt-s">${esc(it.name || "(no name)")} · ${esc(it.mac)}${it.signal != null ? " · " + it.signal + " dBm" : ""}</div></div>
@@ -3163,6 +3177,7 @@ function showDroneToast(d){
   const box = $("watchBanner"); if(!box) return;
   const el = document.createElement("div");
   el.className = "wtoast drone";
+  el.dataset.mac = d.mac;
   const title = esc((d.maker || "Drone") + (d.model ? " " + d.model : ""));
   el.innerHTML = `<span class="wt-ico">${DRONE_ICON[d.source] || "🛸"}</span>
     <div class="wt-main"><div class="wt-t">Drone nearby — ${title}</div>
@@ -3242,6 +3257,7 @@ function showTrackerToast(t){
   const box = $("watchBanner"); if(!box) return;
   const el = document.createElement("div");
   el.className = "wtoast foll";
+  el.dataset.mac = t.mac;
   el.innerHTML = `<span class="wt-ico">${TRACK_ICON[t.cat] || "📍"}</span>
     <div class="wt-main"><div class="wt-t">${esc(t.label)} may be following you</div>
     <div class="wt-s">${esc(t.name || "(no name)")} · ${esc(t.mac)}${t.reason ? " · " + esc(t.reason) : ""}</div></div>
@@ -3335,6 +3351,7 @@ async function wlAction(action, macs, names, kind){
 }
 async function ignoreDevice(mac, name, kind){
   if(!mac) return;
+  tickerDrop(mac);
   try{ await wlAction("add", [mac], {[mac]: name || ""}, kind); }catch(e){}
 }
 async function unignoreDevice(mac){
