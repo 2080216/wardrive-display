@@ -451,7 +451,7 @@
   /* folded strip: every adapter that's on is capturing cleanly */
   .adsum,.adhide{all:unset;cursor:pointer;font-size:12px;letter-spacing:.04em;border-radius:999px;
           padding:5px 12px;border:1px solid rgba(255,255,255,.09);background:rgba(42,42,46,.62)}
-  .adsum{color:var(--miles)} .adhide{color:var(--dim)}
+  .adsum{color:var(--miles)} .adsum.warn{color:var(--gps)} .adhide,.adsum.idle{color:var(--dim)}
   .adsum:focus-visible,.adhide:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
   @media (max-width:540px){ .adapters .alabel{flex:1 1 100%} .adlist{flex-basis:100%} }
 
@@ -2611,8 +2611,12 @@ let adMsg = "";
 // The strip folds to one "all capturing" button once every adapter that's on
 // has been capturing cleanly for AD_FOLD_MS, and unfolds by itself the moment
 // one errors, stalls, is sat out or is being switched. Tap to unfold it by hand.
+// Hide folds it at any time and it stays folded (also after a restart) until it's
+// tapped; the button then says when an adapter needs a look.
 const AD_FOLD_MS = 8000;
-let adOkSince = 0, adOpen = false;
+let adOkSince = 0, adOpen = false, adHide = false;
+try{ adHide = localStorage.getItem("adHide") === "1"; }catch(e){}
+function setAdHide(on){ adHide = on; adOpen = !on; try{ localStorage.setItem("adHide", on ? "1" : ""); }catch(e){} }
 function adProblem(a){
   if(busyAd.has(a.name) || a.quarantine) return true;
   if(a.extra) return !!a.active && a.stat_cls === "bad";  // LoRa / ADS-B cards
@@ -2731,12 +2735,14 @@ async function loadAdapters(){
   const healthy = j.kismet_online && capturing > 0 && !err && !list.some(adProblem);
   adOkSince = healthy ? (adOkSince || Date.now()) : 0;
   if(!healthy) adOpen = false;  // next time it's healthy, fold again
-  if(healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS){
-    $("adapters").innerHTML = `<span class="alabel">Adapters</span><button class="adsum"
-      title="Every adapter that's on is capturing. Tap to show them.">✓ ${capturing} capturing ▾</button>`;
+  if(list.length && (adHide || (healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS))){
+    const bad = list.filter(a => adProblem(a) && !busyAd.has(a.name)).length;
+    const [cls, text] = bad || err ? [" warn", bad ? `⚠ ${bad} need${bad > 1 ? "" : "s"} a look` : "⚠ Adapter problem"]
+      : capturing ? ["", `✓ ${capturing} capturing`] : [" idle", `${groups.size} adapter${groups.size > 1 ? "s" : ""}`];
+    $("adapters").innerHTML = `<span class="alabel">Adapters</span><button class="adsum${cls}" title="Tap to show the adapters">${text} ▾</button>`;
     return;
   }
-  const hide = healthy && adOpen ? `<button class="adhide" title="Fold the adapters away">Hide ▴</button>` : "";
+  const hide = list.length ? `<button class="adhide" title="Fold the adapters away">Hide ▴</button>` : "";
   $("adapters").innerHTML = `<span class="alabel">Adapters</span>${hide}` +
     (list.length ? `<div class="adlist" style="--n:${groups.size}">${cards}</div>` : "") +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
@@ -2756,8 +2762,8 @@ async function setBand(b){
   loadAdapters();
 }
 $("adapters").addEventListener("click", async ev => {
-  if(ev.target.closest(".adsum")){ adOpen = true; loadAdapters(); return; }
-  if(ev.target.closest(".adhide")){ adOpen = false; loadAdapters(); return; }
+  if(ev.target.closest(".adsum")){ setAdHide(false); loadAdapters(); return; }
+  if(ev.target.closest(".adhide")){ setAdHide(true); loadAdapters(); return; }
   const nb = ev.target.closest(".nick");
   if(nb){ openName(nb.dataset.name, nb.dataset.nick); return; }
   const bb = ev.target.closest(".bandbtn");
