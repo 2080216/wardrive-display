@@ -285,6 +285,12 @@ def device_macs(name):
     return [m for m in dict.fromkeys(macs) if m]
 
 
+def nick_of(name):
+    """The name given to the physical adapter behind an interface, or ""."""
+    names = names_load()
+    return next((names[m] for m in device_macs(name) if m in names), "") if names else ""
+
+
 def set_name(name, nick):
     """Name the physical adapter behind an interface ("" clears it). (ok, msg)."""
     macs = device_macs(str(name or ""))

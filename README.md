@@ -60,8 +60,9 @@ capture going on **whatever adapters are plugged in and working**:
   monitor mode and every Bluetooth adapter (`hciN`) except the built-in `wlan0`
   (your internet). Adapters are tracked by stable id (WiFi MAC, Bluetooth USB
   port), so interface names shuffling after a re-plug or reboot don't matter.
-- **Lends an adapter to the hotspot.** Pick the hotspot adapter in the dropdown
-  beside **📶 AP**; it scans like the rest until you turn the AP on. Then the
+- **Lends an adapter to the hotspot.** Tap **📶 AP off** and pick an adapter
+  from the menu to start the hotspot on it (tap **AP on** twice to turn it off).
+  The adapter scans like the rest until then. When you pick it, the
   dashboard closes its Kismet source, hands it to NetworkManager and starts the
   AP (the supervisor leaves it alone while it's held, `ap-hold.json`). Turning
   the AP off returns it to Kismet scanning straight away. One-time setup: a
@@ -635,7 +636,8 @@ idle. The RTL-SDR is the AIO's built-in dongle (its power rail must be on).
 Each launch deletes drives whose `.wiglecsv` logs come to **under 200 kB** (about
 1,600 sightings) from the log folder, before Kismet starts. This is for good. When Kismet
 restarted mid-drive and split it into several logs (less than 10 minutes apart), they
-count as one drive, so a short piece of a long drive is kept. Logs in subfolders
+count as one drive, so a short piece of a long drive is kept. Pressing Stop ends the drive:
+what's recorded after it counts as a new one, even if you start again right away. Logs in subfolders
 (`uploaded/`, `merged/`), renamed logs and other file types are left alone. Set
 the size with `delete_under_kb` under `[capture]` in `config.ini`; 0 turns it off.
 

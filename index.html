@@ -112,8 +112,12 @@
   .ctl.ap[aria-pressed=true]{color:var(--wifi);border-color:color-mix(in srgb,var(--wifi) 55%,var(--edge));
         background:color-mix(in srgb,var(--wifi) 15%,transparent)}
   .ctl.ap[aria-pressed=true]:hover{border-color:var(--wifi)}
-  .ctl.apiface{padding:4px 6px;max-width:150px;font-size:12px}
-  .ctl.apiface option[data-busy=1]{color:var(--dim)}
+  .apmenu{position:fixed;z-index:60;box-sizing:border-box;min-width:250px;max-width:calc(100vw - 16px);overflow-y:auto;padding:6px;
+    background:#111113;border:1px solid var(--edge);border-radius:12px;box-shadow:0 10px 30px #000c}
+  .apmenu[hidden]{display:none}
+  .aph{color:var(--dim);font-size:12px;padding:6px 10px}
+  .apit{display:block;width:100%;min-height:48px;text-align:left;padding:7px 12px;margin-top:4px;border-radius:8px;color:var(--ink);font-size:15px}
+  .apit small{display:block;color:var(--dim);font-size:12px;font-weight:400;margin-top:2px}
   .ctl[disabled]{opacity:.35;cursor:not-allowed}
   .ctl[disabled]:hover{border-color:color-mix(in srgb,currentColor 45%,var(--edge))}
   .sub.paused{color:var(--gps)} .sub.stopped{color:var(--bad)}
@@ -801,7 +805,6 @@
     .controls{order:3;width:100%;flex-wrap:wrap;gap:6px}
     .controls .ctl{flex:1 1 auto;min-height:52px;padding:6px 8px;font-size:17px;letter-spacing:0;white-space:nowrap;
                    align-items:center;justify-content:center}
-    .controls .ctl.apiface{flex:1 1 110px;width:110px;max-width:190px;font-size:15px}
     .adsum,.adhide{font-size:16px;padding:9px 18px}
     .ad .nick{font-size:15px;padding:7px 0 6px} .ad .nick:not(.set){font-size:14px}
     .grid{gap:10px}
@@ -817,14 +820,14 @@
 </style>
 </head>
 <body>
+  <div id="apMenu" class="apmenu" role="menu" aria-label="Hotspot adapter" hidden></div>
   <header>
     <div class="brand">
       <h1>Wardrive</h1><span class="sub" id="livetag">LIVE</span>
       <span class="hud"><span class="tm"></span><span class="bat" hidden></span></span>
     </div>
     <div class="controls">
-      <button id="apbtn" class="ctl ap" aria-pressed="false" disabled title="field hotspot">📶 AP</button>
-      <select id="apiface" class="ctl apiface" title="Which adapter hosts the hotspot" hidden></select>
+      <button id="apbtn" class="ctl ap" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" disabled title="field hotspot">📶 AP</button>
       <button id="startbtn" class="ctl start" hidden>Start</button>
       <button id="pausebtn" class="ctl pause">Pause</button>
       <button id="stopbtn" class="ctl stop">Stop</button>
@@ -1239,74 +1242,74 @@ function setRemoteUI(remote){
   }
 }
 
-// Field hotspot toggle + adapter picker. Only usable on the laptop itself (like
+// Field hotspot. Off: the button opens a menu of adapters, and picking one starts the
+// hotspot on it. On: two taps turn it off. Only usable on the laptop itself (like
 // Pause/Stop) and only when an [ap] password is configured.
-let apSelCurrent = "", apSelLoaded = false;
+let apNow = null, apBusy = "";     // apBusy: what the button says while it's switching
 function setApUI(ap){
   if(!ap) return;
-  const b = $("apbtn");
-  b.disabled = remoteUI || !ap.configured;
-  b.dataset.on = ap.on ? "1" : "0";
+  apNow = ap;
+  const b = $("apbtn"), text = apBusy || (ap.on ? "📶 AP on" : "📶 AP off ▾");
+  b.disabled = !!apBusy || remoteUI || !ap.configured;
   b.setAttribute("aria-pressed", ap.on ? "true" : "false");
-  b.textContent = ap.on ? "📶 AP on" : "📶 AP off";
+  if(b.textContent !== text && !(TAP.key === "apoff" && ap.on)) b.textContent = text;   // leaves "Tap again" alone
   b.title = remoteUI ? "Only works on the wardrive laptop"
           : !ap.configured ? "Set an [ap] password (≥8 chars) in config.ini to use the hotspot"
-          : ap.on ? `Hotspot “${ap.ssid}” is broadcasting${ap.ip ? " · " + ap.ip : ""} on ${ap.iface} — click to turn off`
-                    + (ap.iface !== "wlan0" ? ` and return ${ap.iface} to Kismet scanning` : "")
-                  : ap.iface !== "wlan0"
-                    ? `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — takes it off Kismet scanning until the hotspot is off`
-                    : `Turn on the hotspot “${ap.ssid}” on ${ap.iface} — disconnects that adapter from any WiFi`;
-  // Adapter dropdown: shown only on the laptop with a configured hotspot, and
-  // locked while broadcasting (can't move the radio out from under clients).
-  const sel = $("apiface"), show = !remoteUI && ap.configured;
-  sel.hidden = !show;
-  sel.disabled = !show || ap.on;
-  if(ap.iface) apSelCurrent = ap.iface;
-  if(show){ if(!apSelLoaded) loadApAdapters(); else markApCurrent(); }
+          : ap.on ? `Hotspot “${ap.ssid}” is on${ap.ip ? " · " + ap.ip : ""} · ${ap.iface}. Tap twice to turn it off`
+                  : `Turn on the hotspot “${ap.ssid}”: pick an adapter`;
+  if(ap.on || b.disabled) apMenu(false);
 }
-async function loadApAdapters(){
-  apSelLoaded = true;
-  let data = {};
-  try{ data = await (await fetch("/api/ap/adapters",{cache:"no-store"})).json(); }
-  catch(e){ apSelLoaded = false; return; }
-  if(data.current && !apSelCurrent) apSelCurrent = data.current;
-  const list = data.adapters || [];
-  $("apiface").innerHTML = list.length
-    ? list.map(a => `<option value="${esc(a.iface)}" data-busy="${a.busy?1:0}">${esc(a.iface)} · ${esc(a.driver)}${a.busy?" (in use)":""}</option>`).join("")
-    : `<option value="">no AP-capable adapter</option>`;
-  markApCurrent();
+async function apPost(body, busy){
+  apBusy = busy; setApUI(apNow);
+  let r = {};
+  try{ r = await postJSON("/api/ap", body); }catch(e){}
+  apBusy = "";
+  setApUI(r.ap || apNow);
+  if(!r.ok) tapNote("Hotspot: " + (r.error || r.msg || "display server unreachable"), 8000);
+  else if(r.ap && r.ap.on) tapNote(`Hotspot “${r.ap.ssid}” is on. Join it, then open http://${r.ap.ip || "10.42.0.1"}:${location.port || 80}`, 8000);
 }
-function markApCurrent(){
-  const sel = $("apiface");
-  if(apSelCurrent && [...sel.options].some(o => o.value === apSelCurrent)) sel.value = apSelCurrent;
+function apMenu(open){
+  const m = $("apMenu"), b = $("apbtn");
+  b.setAttribute("aria-expanded", open ? "true" : "false");
+  if(!open){ if(!m.hidden){ m.hidden = true; if(TAP.key && TAP.key.startsWith("ap:")) tapDisarm(); } return; }
+  const r = b.getBoundingClientRect();
+  m.hidden = false;
+  m.style.top = r.bottom + 6 + "px";
+  m.style.left = Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px";
+  m.style.maxHeight = innerHeight - r.bottom - 16 + "px";
 }
-// Refresh the list (busy states drift) whenever the user opens it.
-$("apiface").addEventListener("mousedown", () => { if(!$("apiface").disabled) loadApAdapters(); });
-$("apiface").onchange = async () => {
-  const sel = $("apiface"), iface = sel.value;
-  if(!iface) return;
-  sel.disabled = true;
-  let res = {};
-  try{ res = await (await fetch("/api/ap",{method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"select", iface})})).json(); }catch(e){}
-  if(res.ap){ apSelCurrent = res.ap.iface; setApUI(res.ap); } else sel.disabled = false;
-  if(res.ok === false && res.error) $("errbox").textContent = res.error;
+async function apOpen(){
+  const m = $("apMenu");
+  m.innerHTML = `<div class="aph">Looking for adapters…</div>`;
+  apMenu(true);
+  let list = null;
+  try{ list = (await (await fetch("/api/ap/adapters", {cache:"no-store"})).json()).adapters; }catch(e){}
+  if(m.hidden) return;
+  m.innerHTML = !list ? `<div class="aph">Couldn't read the adapters.</div>`
+    : !list.length ? `<div class="aph">No adapter here can host a hotspot.</div>`
+    : `<div class="aph">Start hotspot “${esc(apNow.ssid)}” on</div>` + list.map(a =>
+      `<button class="apit" role="menuitem" data-if="${esc(a.iface)}" data-busy="${a.busy ? 1 : 0}"><b>${esc(a.nick || a.iface)}</b><small>${
+        esc([a.nick ? a.iface : "", a.driver, a.busy ? "your WiFi now" : a.iface === "wlan0" ? "built-in" : "stops scanning meanwhile"].filter(Boolean).join(" · "))}</small></button>`).join("");
+  apMenu(true);      // its size changed
+}
+$("apMenu").onclick = ev => {
+  const it = ev.target.closest(".apit"); if(!it) return;
+  const i = it.dataset.if;
+  // Only the adapter that carries your WiFi asks twice.
+  if(it.dataset.busy === "1" && !twoTap("ap:" + i, () => $("apMenu").querySelector(`[data-if="${CSS.escape(i)}"]`),
+      `${i} is on a WiFi network. The hotspot disconnects it until you turn the hotspot off.`)) return;
+  apMenu(false);
+  apPost({action:"on", iface:i}, "📶 Starting…");
 };
-$("apbtn").onclick = async () => {
-  const b = $("apbtn");
-  if(b.disabled) return;
-  const turningOn = b.dataset.on !== "1";
-  const apIf = apSelCurrent || "the selected adapter";
-  if(turningOn && !twoTap("ap:" + apIf, () => $("apbtn"), apIf !== "wlan0"
-      ? `${apIf} stops scanning in Kismet while the hotspot is on, and goes back to scanning when you turn it off.`
-      : `If ${apIf} is on a WiFi network this disconnects it (and this page, if you're viewing over that network). Reopen on localhost or the hotspot address.`)) return;
-  b.disabled = true;
-  const prev = b.textContent;
-  b.textContent = turningOn ? "📶 …" : "📶 …";
-  let res = {};
-  try{ res = await (await fetch("/api/ap",{method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({action:"toggle"})})).json(); }catch(e){}
-  if(res.ap) setApUI(res.ap); else { b.disabled = false; b.textContent = prev; }
-  if(res.ok === false && res.error) $("errbox").textContent = res.error;
+$("apbtn").onclick = () => {
+  if($("apbtn").disabled || !apNow) return;
+  if(!apNow.on){ $("apMenu").hidden ? apOpen() : apMenu(false); return; }
+  if(twoTap("apoff", () => $("apbtn"))) apPost({action:"off"}, "📶 Turning off…");
 };
+document.addEventListener("click", ev => { if(!ev.target.closest("#apMenu, #apbtn")) apMenu(false); });
+document.addEventListener("keydown", ev => { if(ev.key === "Escape") apMenu(false); });
+addEventListener("resize", () => apMenu(false));
+addEventListener("scroll", () => apMenu(false), {passive:true});
 // Wardrive opens without scanning; Start launches Kismet and begins the drive.
 function setWaitingUI(w){
   if(w === waiting) return;

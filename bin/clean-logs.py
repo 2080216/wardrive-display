@@ -6,7 +6,8 @@ Small wardrives. A log directly in the folder is deleted when its whole drive is
 under --drive-kb (default: [capture] delete_under_kb in config.ini, else 200; 0
 turns this off). Kismet restarts split a drive into several logs, so logs from the
 same device less than 10 minutes apart count as one drive and are kept or deleted
-together. Only Kismet's own file names (NAME-YYYYMMDD-HH-MM-SS-N.wiglecsv) count,
+together. A Stop ends the drive: logs from after it are a new one, however soon
+Wardrive was started again (drive-starts.json, from bin/kismet-supervise.py). Only Kismet's own file names (NAME-YYYYMMDD-HH-MM-SS-N.wiglecsv) count,
 and never logs in subfolders (uploaded/, merged/).
 
 Near-empty logs. A log is deleted when ALL of these are true:
@@ -28,6 +29,7 @@ import calendar
 import configparser
 import csv
 import glob
+import json
 import os
 import re
 import sys
@@ -53,6 +55,15 @@ def configured_kb():
         return 0
 
 
+def drive_starts():
+    """When drives began that followed a Stop (unix seconds)."""
+    try:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "drive-starts.json")) as fh:
+            return [int(t) for t in json.load(fh)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
 def small_drives(folder, max_bytes, min_age_s):
     """[(path, size)] of the logs whose whole drive is under max_bytes."""
     logs = {}
@@ -68,12 +79,13 @@ def small_drives(folder, max_bytes, min_age_s):
         except (ValueError, OSError):
             continue
         logs.setdefault(m.group(1), []).append((start, max(start, st.st_mtime), path, st.st_size, st.st_mtime))
-    out = []
+    out, starts = [], drive_starts()
     for rows in logs.values():
         rows.sort()
         drives, end = [], None
         for r in rows:
-            if end is None or r[0] - end > DRIVE_GAP_S:
+            if (end is None or r[0] - end > DRIVE_GAP_S
+                    or any(drives[-1][-1][0] < t <= r[0] for t in starts)):
                 drives.append([])
                 end = r[1]
             drives[-1].append(r)

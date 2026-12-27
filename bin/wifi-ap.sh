@@ -19,6 +19,7 @@
 set -u
 
 AP_CON="wardrive-ap"
+PATH="$PATH:/usr/sbin:/sbin"      # iw lives there on Debian
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CFG="$PROJECT/config.ini"
 
@@ -67,7 +68,7 @@ ensure_profile() {
       autoconnect no ssid "$SSID" >/dev/null || return 1
   fi
   nmcli connection modify "$AP_CON" \
-    connection.interface-name "$AP_IF" \
+    connection.interface-name "$AP_IF" connection.autoconnect no \
     802-11-wireless.mode ap 802-11-wireless.ssid "$SSID" \
     802-11-wireless.band "$BAND" 802-11-wireless.channel "$CHAN" \
     ipv4.method shared ipv6.method ignore \
@@ -95,15 +96,35 @@ up() {
   fi
 }
 
+ap_active() { nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$AP_CON"; }
+
+# Put the radio back on a known network. Not with `nmcli device connect`: that takes
+# the profile used last, which is the hotspot itself, so it came straight back on.
+reconnect() {
+  nmcli device set "$AP_IF" autoconnect yes >/dev/null 2>&1
+  local i ts type auto uuid
+  for i in 1 2 3 4 5 6 7 8; do      # NetworkManager usually rejoins by itself
+    on_network && return 0
+    sleep 1
+  done
+  while IFS=: read -r ts type auto uuid; do     # most recently used network first
+    [ "$type" = 802-11-wireless ] && [ "$auto" = yes ] && [ "$ts" != 0 ] || continue
+    [ "$(nmcli -g 802-11-wireless.mode connection show "$uuid" 2>/dev/null)" = ap ] && continue
+    nmcli -w 12 connection up "$uuid" ifname "$AP_IF" >/dev/null 2>&1 && return 0
+    break
+  done < <(nmcli -t -f TIMESTAMP,TYPE,AUTOCONNECT,UUID connection show 2>/dev/null | sort -t: -k1,1nr | grep -v ":no:")
+  log "hotspot is off; no known network in range"
+}
+
 down() {
-  if nmcli -t -f NAME connection show --active 2>/dev/null | grep -qx "$AP_CON"; then
-    log "stopping hotspot, restoring normal wifi on $AP_IF ..."
+  if ap_active; then
+    log "stopping hotspot on $AP_IF ..."
     nmcli connection down "$AP_CON" >/dev/null 2>&1
-    # Nudge the radio back onto a known network -- unless it's a capture
-    # adapter the dashboard is handing back to Kismet (AP_RECONNECT=0).
-    if [ "${AP_RECONNECT:-1}" != 0 ]; then
-      nmcli device connect "$AP_IF" >/dev/null 2>&1 || true
-    fi
+    if ap_active; then log "NetworkManager didn't stop the hotspot."; return 1; fi
+    log "hotspot off"
+    # Only the built-in rejoins WiFi; a capture adapter goes back to Kismet.
+    if [ "$AP_IF" = wlan0 ] && [ "${AP_RECONNECT:-1}" != 0 ]; then reconnect; fi
+    return 0
   fi
 }
 

@@ -664,7 +664,8 @@ def ap_candidates():
     for line in r.stdout.splitlines():
         parts = line.split("\t")
         if len(parts) >= 3 and parts[0]:
-            out.append({"iface": parts[0], "driver": parts[1], "busy": parts[2] == "busy"})
+            out.append({"iface": parts[0], "driver": parts[1], "busy": parts[2] == "busy",
+                        "nick": adapters.nick_of(parts[0])})
     return out
 
 
@@ -2123,6 +2124,11 @@ class Handler(BaseHTTPRequestHandler):
             if action not in ("up", "down"):
                 self._send(400, json.dumps({"ok": False, "error": "action must be on / off / toggle"}))
                 return
+            if action == "up" and body.get("iface"):     # the adapter picked in the menu
+                ok, msg = ap_select(body.get("iface"))
+                if not ok:
+                    self._send(400, json.dumps({"ok": False, "error": msg, "ap": ap_summary(force=True)}))
+                    return
             if action == "up" and not ap_summary()["configured"]:
                 self._send(400, json.dumps({"ok": False,
                     "error": "set an [ap] password (>= 8 chars) in config.ini first",

@@ -158,13 +158,39 @@ def q_add(q, aid, name, why):
 
 
 # --- session record: supervise.json ---------------------------------------------
-# {"pid", "started", "ended", "log_dir",
+# {"pid", "started", "ended", "failed": Kismet's error code or 0, "log_dir",
 #  "runs": [{"start", "end", "adapters": [names], "exit": "running"|"crash"|"stop",
 #            "signal", "blamed": [names], "logs": [WigleCSV paths]}],
 #  "merged": {"at", "ok", "out", "inputs", "msg"}}
 # Written atomically on every change; read by server.py for the dashboard.
 
 _s_lock = threading.Lock()
+
+
+STARTS_FILE = os.path.join(HERE, "drive-starts.json")   # read by bin/clean-logs.py
+
+
+def note_drive_start(now):
+    """Remember that a new drive starts here, when the last one was ended by Stop.
+    After a power cut or a Kismet that gave up, this continues the same drive."""
+    try:
+        with open(SFILE) as fh:
+            last = json.load(fh)
+        if not last.get("ended") or last.get("failed"):
+            return
+    except (OSError, ValueError, AttributeError):
+        return
+    try:
+        with open(STARTS_FILE) as fh:
+            starts = [int(t) for t in json.load(fh)]
+    except (OSError, ValueError, TypeError):
+        starts = []
+    try:
+        with open(STARTS_FILE + ".tmp", "w") as fh:
+            json.dump((starts + [int(now)])[-500:], fh)
+        os.replace(STARTS_FILE + ".tmp", STARTS_FILE)
+    except OSError:
+        pass
 
 
 def s_save(sess):
@@ -390,6 +416,7 @@ def main():
     failed = 0
     sess = {"pid": os.getpid(), "started": time.time(), "ended": None,
             "log_dir": os.getcwd(), "runs": [], "merged": None}
+    note_drive_start(sess["started"])      # reads the last session's record, so before s_save
     s_save(sess)
     while not stop:
         q = q_load()
@@ -478,7 +505,7 @@ def main():
                 break
             time.sleep(1)
 
-    sess["ended"] = time.time()
+    sess["ended"], sess["failed"] = time.time(), failed
     s_save(sess)
     if AUTO_MERGE:
         try:
