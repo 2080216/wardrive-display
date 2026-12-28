@@ -93,6 +93,7 @@ cfg = configparser.ConfigParser(interpolation=None)  # passwords may contain %
 cfg.read(os.path.join(HERE, "config.ini"))
 adapters.WIFI_BANDS = adapters.parse_bands(
     cfg.get("capture", "wifi_bands", fallback="2.4, 5"))  # same as the supervisor
+adapters.SHORT_CHANNELS = adapters.parse_channel_set(cfg.get("capture", "channel_set", fallback=""))
 adapters.HOP_RATES = adapters.parse_hop_rates(cfg.get("capture", "hop_rates", fallback=""))
 
 

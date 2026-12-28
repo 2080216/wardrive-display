@@ -563,6 +563,11 @@ To make one adapter scan faster than the rest, set `hop_rates` under `[capture]`
 for example `hop_rates = wlan2:8` (channels per second). It goes by interface
 name, so it applies to whichever card is `wlan2`. Relaunch to use a new value.
 
+To scan fewer channels, set `channel_set = 28` under `[capture]`: 1, 6 and 11 on
+2.4 GHz, and 5 GHz up to channel 165. Each channel comes round sooner, but 2.4 GHz
+networks on the channels in between may be missed. The default, `all`, scans every
+channel. 6 GHz isn't affected. Relaunch to use a new value.
+
 ### LoRa mesh and ADS-B cards (outside Kismet)
 
 Two more cards appear when the hardware is there, and their switches work with

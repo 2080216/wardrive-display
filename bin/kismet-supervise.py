@@ -81,6 +81,8 @@ AUTH = "Basic " + base64.b64encode(
 EXCLUDE = opt_list("capture", "exclude", "wlan0, rtw88_8822bu, hci_uart_bcm")
 # WiFi bands to hop: 2.4, 5, 6 or "all" (6 GHz off by default, see adapters.py).
 adapters.WIFI_BANDS = adapters.parse_bands(opt("capture", "wifi_bands", "2.4, 5"))
+# "28" = the short channel list, anything else = every channel.
+adapters.SHORT_CHANNELS = adapters.parse_channel_set(opt("capture", "channel_set"))
 # Hop speed per interface name, e.g. "wlan2:8" (channels per second).
 adapters.HOP_RATES = adapters.parse_hop_rates(opt("capture", "hop_rates"))
 QUARANTINE_MIN = float(opt("capture", "quarantine_minutes", "10"))

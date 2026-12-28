@@ -184,6 +184,18 @@ def parse_bands(raw):
     return [b.lower() for b in re.split(r"[,\s]+", raw or "") if b.strip()] or ["2.4", "5"]
 
 
+# Shorter hop list ([capture] channel_set = 28): on 2.4 GHz only 1, 6 and 11,
+# on 5 GHz nothing above 165. In the US that is 28 channels instead of 39, so
+# each is revisited sooner, but networks on 2.4 GHz channels in between may be
+# missed. 6 GHz is not affected. Off by default.
+SHORT_CHANNELS = False
+
+
+def parse_channel_set(raw):
+    """True for the short list ("28"); anything else means every channel."""
+    return (raw or "").strip() == "28"
+
+
 # Hop speed for chosen interfaces ([capture] hop_rates, e.g. "wlan2:8"), in
 # channels per second. By interface name, not by card: whatever is plugged in as
 # wlan2 gets it. Interfaces not listed use Kismet's channel_hop_speed.
@@ -329,13 +341,17 @@ def _phy_of(name):
 def band_channels(info):
     """{"2.4": ["1", ...], "5": ["36", ...], "6": ["1W6e", ...]}: the 20 MHz
     channels a card may use here, in Kismet's channel names. Bands the card
-    lacks, or the regulatory domain disables, are left out."""
+    lacks, or the regulatory domain disables, are left out, and so are the
+    channels SHORT_CHANNELS skips."""
     out = {}
     for mhz, ch, rest in re.findall(r"\* (\d+)(?:\.\d+)? MHz \[(\d+)\](.*)", info):
         f = int(mhz)
         if "disabled" in rest or not 2400 <= f <= 7125:
             continue
         band = "2.4" if f < 3000 else "5" if f < 5925 else "6"
+        if SHORT_CHANNELS and (band == "2.4" and ch not in ("1", "6", "11")
+                               or band == "5" and int(ch) > 165):
+            continue
         out.setdefault(band, []).append(ch + "W6e" if band == "6" else ch)
     return out
 
@@ -406,11 +422,11 @@ _band_tries = {}  # source uuid -> last time sync_bands corrected it
 
 
 def sync_bands(kismet_get, kismet_post):
-    """Re-apply saved band choices and hop_rates. Kismet re-opens a source
+    """Re-apply saved band choices, the short channel list and hop_rates. Kismet re-opens a source
     (switched back on, or recovering from an error) with the options it was first added with.
     Adapters with neither, and radios locked to a channel, are left alone."""
     saved = bands_load()
-    if not saved and not HOP_RATES:
+    if not saved and not HOP_RATES and not SHORT_CHANNELS:
         return
     for s in kismet_get("/datasource/all_sources.json") or []:
         name, uuid = s.get("kismet.datasource.interface") or "", s.get("kismet.datasource.uuid")
@@ -418,12 +434,15 @@ def sync_bands(kismet_get, kismet_post):
         if not (s.get("kismet.datasource.running") and s.get("kismet.datasource.hopping") and hop):
             continue
         rate = HOP_RATES.get(name)
-        if not _SAFE_NAME.match(name) or not (rate or saved.get(adapter_id(name))):
+        if not _SAFE_NAME.match(name) or not (
+                rate or SHORT_CHANNELS or saved.get(adapter_id(name))):
             continue
         chans = band_channels(_phy_info(_phy_of(name)))
         want = bands_for(name, chans, saved)
         bands_ok = (not saved.get(adapter_id(name))
                     or {_channel_band(c) for c in hop} == set(want))
+        if SHORT_CHANNELS:
+            bands_ok = {str(c) for c in hop} == {c for b in want for c in chans[b]}
         rate_ok = not rate or abs(float(s.get("kismet.datasource.hop_rate") or 0) - rate) < 0.05
         if not chans or (bands_ok and rate_ok):
             continue
@@ -443,9 +462,12 @@ def source_definition(name, driver=None):
         driver = _link_name(f"/sys/class/net/{name}/device/driver")
     opts = [o for o in (SOURCE_OPTIONS.get(driver or "") or "").format(name=name).split(",") if o]
     if os.path.exists(f"/sys/class/net/{name}/phy80211") and (
-            "all" not in WIFI_BANDS or bands_load().get(adapter_id(name))):
+            SHORT_CHANNELS or "all" not in WIFI_BANDS or bands_load().get(adapter_id(name))):
         chans = band_channels(_phy_info(_phy_of(name)))
-        bands = [_BAND_OPT[b] + "=true" for b in bands_for(name, chans)]
+        want = bands_for(name, chans)
+        bands = [_BAND_OPT[b] + "=true" for b in want]
+        if SHORT_CHANNELS and chans:
+            bands = ['channels="' + ",".join(c for b in want for c in chans[b]) + '"']
         if bands:
             # Per-source options replace --wardrive's dot11_datasource_opt
             # defaults, so repeat the ones that keep HT40/VHT80 duplicates out.
