@@ -13,6 +13,7 @@
     --ink:#ececee; --dim:#8e8e96;
     --wifi:#14c8ff; --bt:#e0701a; --miles:#2fe08a; --wardrift:#9b7bff; --gps:#ffce54; --bad:#ff5c6c;
     --drone:#ff9f1c; --track:#35d0c0;
+    --band5:#ffffff; --band6:#ff8c1a;
   }
   *{box-sizing:border-box;margin:0;padding:0}
   /* Dark gray scrollbars everywhere (Firefox + Chrome/Edge/Safari) */
@@ -363,8 +364,12 @@
   .sigbg.on{opacity:1}
   .sigbg i{flex:1 1 0;min-width:0;max-width:11px;align-self:flex-end;border-radius:1px 1px 0 0;
            background:var(--wifi);opacity:.2;transition:height .5s,opacity .4s}
+  /* By band, as on KWDriving's screen: 5 GHz white, 6 GHz orange (2.4 stays the tile's blue) */
+  .sigbg i.b5{background:var(--band5);opacity:.26}
+  .sigbg i.b6{background:var(--band6);opacity:.42}
+  .bandlbl.b5{color:var(--band5)} .bandlbl.b6{color:var(--band6)}
   /* Flagged (notified) WiFi devices -- Flock, cameras, Pineapple -- show a red bar */
-  .sigbg i.flag{opacity:.95;background:var(--bad);
+  .sigbg i.flag,.sigbg i.flag.b5,.sigbg i.flag.b6{opacity:.95;background:var(--bad);
                 box-shadow:0 0 6px color-mix(in srgb,var(--bad) 70%,transparent);
                 animation:sigalert 1.4s ease-in-out infinite}
   @keyframes sigalert{0%,100%{opacity:.6}50%{opacity:1}}
@@ -1570,7 +1575,7 @@ const KINDS = {
       <td><span class="dn${d.hidden ? " anon" : ""}">${d.hidden ? "hidden network" : esc(d.name)}</span>${watchBadge(d)}${wlBadge(d)}<span class="mac">${esc(d.mac)}</span></td>
       <td class="hide-sm">${prodCell(d)}</td>
       <td><span class="tbadge ${esc(d.security.toLowerCase())}" title="${esc(d.crypt || "no encryption")}">${esc(d.security)}${d.enterprise ? " Ent" : ""}</span>${d.wps ? '<span class="xtra">WPS on</span>' : ""}</td>
-      <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra">${d.band} GHz</span>` : ""}</td>
+      <td class="nc hide-sm">${esc(d.channel || "—")}${d.band ? `<span class="xtra bandlbl b${parseInt(d.band)}">${d.band} GHz</span>` : ""}</td>
       <td class="nc hide-sm">${d.clients ? fmt(d.clients) : '<span class="dim">0</span>'}</td>
       ${sigCell(d)}${timeCells(d, now)}`,
   },
@@ -3127,6 +3132,8 @@ function updateWifiSig(sigs){
     const h = Math.max(6, Math.min(100, (dbm + 95) / 60 * 100));
     bars[i].style.height = h.toFixed(0) + "%";
     bars[i].classList.toggle("flag", flag);
+    bars[i].classList.toggle("b5", !!o && o.b === "5");
+    bars[i].classList.toggle("b6", !!o && o.b === "6");
   }
 }
 // Faint radar backdrop on the Bluetooth tile: one blip per device (capped),

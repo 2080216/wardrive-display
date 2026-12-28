@@ -1260,13 +1260,15 @@ def wifi_networks():
 
 
 # Per-AP signal readings for the WiFi tile's ghosted "signal" backdrop. Kept
-# slim (two fields) and polled on its own slow loop so it doesn't weigh on the
+# slim (a few fields) and polled on its own slow loop so it doesn't weigh on the
 # 1 s stats poll. Prefers APs heard recently (a live snapshot, like the Kismet
 # terminal's signal column), strongest first, capped.
 WIFI_SIG_FIELDS = [
     ["kismet.device.base.macaddr", "mac"],
     ["kismet.device.base.signal/kismet.common.signal.last_signal", "sig"],
     ["kismet.device.base.last_time", "last"],
+    ["kismet.device.base.frequency", "freq"],
+    ["kismet.device.base.channel", "channel"],
 ]
 WIFI_SIG_SECONDS = 5
 WIFI_SIG_FRESH = 120   # seconds: prefer APs heard this recently
@@ -1294,7 +1296,8 @@ def collect_wifi_signals():
         d = _dbm(r.get("sig"))
         if d is None:
             continue
-        item = {"s": d, "f": (r.get("mac") or "").upper() in flagged}
+        item = {"s": d, "f": (r.get("mac") or "").upper() in flagged,
+                "b": _band(r.get("freq"), r.get("channel"))}
         any_sig.append(item)
         if now - int(r.get("last") or 0) <= WIFI_SIG_FRESH:
             fresh.append(item)
