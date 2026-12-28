@@ -955,7 +955,7 @@
       <span class="stat" id="mapCounts"></span>
       <span class="stat" id="mapCache" title="Map images saved on this laptop -- areas you've viewed show even with no internet"></span>
       <span class="tools">
-        <button class="lchip" id="lyFollow" aria-pressed="true">Follow me</button>
+        <button class="lchip" id="lyFollow" aria-pressed="true" title="Keep the map on your position. Touching the map pauses this for 10 seconds.">Follow me</button>
         <button class="lchip" id="lyWifi" aria-pressed="true" style="--lc:var(--wifi)"><span class="sw"></span>WiFi</button>
         <button class="lchip" id="lyBt" aria-pressed="false" style="--lc:var(--bt)"><span class="sw"></span>Bluetooth</button>
         <button class="lchip" id="lyLora" aria-pressed="true" style="--lc:var(--wardrift)" title="Mesh nodes that report their position"><span class="sw"></span>LoRa</button>
@@ -2217,7 +2217,7 @@ $("engbtn") && ($("engbtn").onclick = () => openEng());
 // --- Route map (Leaflet + OpenStreetMap, images saved by the server for offline use) ---
 const mapDlg = $("mapDlg");
 const MAP = {map:null, route:null, gapLayer:null, gapKey:"", me:null, wifi:null, bt:null, heat:null, heatOn:false,
-             id:-1, n:0, pts:[], follow:true,
+             id:-1, n:0, pts:[], follow:true, lookUntil:0, lookTimer:null,
              timer:null, devTimer:null, fitted:false, pos:null};
 function loadScript(src){
   return new Promise((ok, fail) => {
@@ -2259,8 +2259,11 @@ function initMap(){
   // Signal heatmap: weak (blue) -> strong (red). Points fed from located devices.
   MAP.heat = L.heatLayer([], {radius:24, blur:18, maxZoom:17, minOpacity:.25,
     gradient:{0.0:"#2b4cff", 0.35:"#19d3e6", 0.55:"#49e07a", 0.75:"#ffd23f", 1.0:"#ff4d4d"}});
-  // dragging the map stops "Follow me" so it doesn't snap back
-  MAP.map.on("dragstart", () => setFollow(false));
+  // Any touch, drag or zoom by hand pauses "Follow me", so the map can be looked
+  // around; it goes back to your position LOOK_SECONDS after the last one.
+  for(const ev of ["pointerdown", "pointerup", "wheel", "keydown"])
+    $("map").addEventListener(ev, lookAround, {capture:true, passive:true});
+  MAP.map.on("drag", lookAround);
 }
 function drawRoute(){
   MAP.route.clearLayers();
@@ -2308,8 +2311,11 @@ async function loadTrack(){
   if(!j.pos && !real.length) mapMsg("No GPS fix yet — your route will appear here as you drive.");
   else if(!j.pos) mapMsg("GPS fix lost — showing the route so far.");
   else mapMsg("");
-  if(MAP.follow && j.pos){
+  if(MAP.follow && MAP.lookUntil){
+    // looking around: leave the view alone
+  } else if(MAP.follow && j.pos){
     MAP.map.setView(j.pos, Math.max(MAP.map.getZoom(), 15), {animate:true});
+    MAP.fitted = true;  // so turning Follow me off doesn't jump to the whole route
   } else if(!MAP.fitted && real.length){
     MAP.map.fitBounds(L.latLngBounds(real), {padding:[30,30], maxZoom:16});
     MAP.fitted = true;
@@ -2365,7 +2371,22 @@ function buildHeat(j){
   }
   MAP.heat.setLatLngs(pts);
 }
+const LOOK_SECONDS = 10;
+function lookAround(){
+  if(!MAP.follow) return;
+  MAP.lookUntil = Date.now() + LOOK_SECONDS * 1000;
+  if(!MAP.lookTimer) MAP.lookTimer = setInterval(lookTick, 500);
+  lookTick();
+}
+function lookTick(){
+  const left = Math.ceil((MAP.lookUntil - Date.now()) / 1000);
+  if(left <= 0) setFollow(true);
+  else $("lyFollow").textContent = `Back to me · ${left}s`;
+}
 function setFollow(on){
+  clearInterval(MAP.lookTimer);
+  MAP.lookTimer = null; MAP.lookUntil = 0;
+  $("lyFollow").textContent = "Follow me";
   MAP.follow = on;
   $("lyFollow").setAttribute("aria-pressed", on);
   if(on && MAP.pos) MAP.map.setView(MAP.pos, Math.max(MAP.map.getZoom(), 15));
@@ -2400,8 +2421,11 @@ async function openMap(){
 $("milesTile").addEventListener("click", openMap);
 $("milesTile").addEventListener("keydown", ev => { if(ev.key === "Enter" || ev.key === " "){ ev.preventDefault(); openMap(); } });
 $("mapClose").onclick = () => mapDlg.close();
-mapDlg.addEventListener("close", () => { clearInterval(MAP.timer); clearInterval(MAP.devTimer); });
-$("lyFollow").onclick = () => setFollow(!MAP.follow);
+mapDlg.addEventListener("close", () => {
+  clearInterval(MAP.timer); clearInterval(MAP.devTimer);
+  if(MAP.lookUntil) setFollow(true);
+});
+$("lyFollow").onclick = () => setFollow(MAP.lookUntil ? true : !MAP.follow);  // paused: a tap goes back now
 $("lyFit").onclick = () => {
   const real = MAP.pts.filter(p => p);
   if(!MAP.map || !real.length) return;

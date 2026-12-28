@@ -217,7 +217,9 @@ Click the **Miles Driven** tile for a map of the drive (OpenStreetMap, shown
 dark to match the dashboard): your route as a green line, a pulsing dot where
 you are now, and dots for the WiFi networks (blue; red = open) and Bluetooth
 devices (orange) Kismet has located. **Follow me** keeps the map centred on
-you (dragging the map turns it off); **Fit route** zooms to the whole drive;
+you. Moving or zooming the map by hand pauses that until 10 seconds after your
+last touch; the button counts down, and tapping it goes back at once. Tap it
+again to turn following off. **Fit route** zooms to the whole drive;
 the WiFi / Bluetooth chips show or hide those layers. Click a dot for its
 name and MAC.
 
