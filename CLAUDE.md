@@ -110,6 +110,12 @@ its separate monitor vif receives nothing, and the WARN fires on the HT40/VHT80
 hop channels. With those options it captures and the WARNs stop; take it out of
 `[capture] exclude` to use it.
 
+Kismet also never forgets a device, so its memory grows all drive (about 115 KB
+per device: 6.7 GB at 60k devices, when Linux killed it on an 8 GB Pi on
+2026-12-29). The supervisor restarts it cleanly at `[capture] restart_at_mb`
+(run exit `"memory"`), and treats an unexpected SIGKILL as a crash. Stop signals
+the supervisor as well as Kismet, so neither restart can undo a Stop.
+
 To soften the impact, the supervisor writes `supervise.json` (each run, crash,
 blamed adapter and its WigleCSV logs); `server.py` turns it plus its own
 Kismet-unreachable stretches into restarts/data gaps on the dashboard and map,

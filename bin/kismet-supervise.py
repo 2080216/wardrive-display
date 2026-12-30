@@ -17,8 +17,13 @@ its logs into the cwd). It:
 Kismet's console output goes to the terminal and to kismet-console.log, with
 [supervise] lines marking every start, crash, quarantine and hot-add.
 
+  * restarts Kismet cleanly when its memory use passes [capture] restart_at_mb:
+    it keeps every device it has seen in RAM, so a long drive would otherwise
+    end with Linux killing it (SIGKILL, seen on the Pi on 2026-12-29).
+
 A clean exit (Stop button -> SIGTERM, Ctrl-C, or Kismet exiting normally)
-stops for good; only crash signals restart.
+stops for good; only crash signals, an unexpected SIGKILL and the memory
+restart start it again.
 
 Every start and exit is also written to supervise.json (next to server.py), so
 the dashboard can show restarts and the data gaps they cause. Each Kismet start
@@ -90,7 +95,22 @@ QUARANTINE_MAX_MIN = 60
 WATCH_SECONDS = 10
 ADD_RETRY_SECONDS = 120   # wait between hot-add attempts on one adapter
 ADD_ATTEMPTS = 3          # then quarantine it instead of retrying forever
-CRASH_SIGNALS = {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE}
+CRASH_SIGNALS = {signal.SIGSEGV, signal.SIGABRT, signal.SIGBUS, signal.SIGILL, signal.SIGFPE,
+                 signal.SIGKILL}   # SIGKILL: Linux ran out of memory
+
+
+def default_restart_mb():
+    """60% of this computer's RAM (about 4800 MB on an 8 GB Pi)."""
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**20 * 0.6)
+    except (OSError, ValueError):
+        return 0
+
+
+# Restart Kismet cleanly once it uses this much memory. 0 = never.
+RESTART_AT_MB = int(float(opt("capture", "restart_at_mb") or default_restart_mb()))
+MEM_CHECK_SECONDS = 5
+MEM_STOP_SECONDS = 60     # then it gets killed: it is not finishing by itself
 
 LOG_PATH = os.path.abspath("kismet-console.log")
 QFILE = os.path.join(HERE, "quarantine.json")
@@ -161,7 +181,7 @@ def q_add(q, aid, name, why):
 
 # --- session record: supervise.json ---------------------------------------------
 # {"pid", "started", "ended", "failed": Kismet's error code or 0, "log_dir",
-#  "runs": [{"start", "end", "adapters": [names], "exit": "running"|"crash"|"stop",
+#  "runs": [{"start", "end", "adapters": [names], "exit": "running"|"crash"|"memory"|"stop",
 #            "signal", "blamed": [names], "logs": [WigleCSV paths]}],
 #  "merged": {"at", "ok", "out", "inputs", "msg"}}
 # Written atomically on every change; read by server.py for the dashboard.
@@ -391,6 +411,32 @@ def watcher(proc, run_ids, pending):
             time.sleep(1)
 
 
+def rss_mb(pid):
+    """Memory a process holds in RAM and swap, in MB (0 if it is gone)."""
+    try:
+        with open(f"/proc/{pid}/status") as fh:
+            return sum(int(l.split()[1]) for l in fh if l.startswith(("VmRSS:", "VmSwap:"))) // 1024
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def memory_guard(proc, full):
+    """Ask Kismet to exit once it is over RESTART_AT_MB; sets `full` first."""
+    while proc.poll() is None and not stop:
+        mb = rss_mb(proc.pid)
+        if mb >= RESTART_AT_MB:
+            say(f"Kismet is using {mb} MB (limit {RESTART_AT_MB}) -- restarting it to free memory")
+            full.set()
+            proc.terminate()
+            try:
+                proc.wait(timeout=MEM_STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                say(f"Kismet did not exit in {MEM_STOP_SECONDS} s -- killing it")
+                proc.kill()
+            return
+        time.sleep(MEM_CHECK_SECONDS)
+
+
 def main():
     if "--merge-last" in sys.argv[1:]:
         try:
@@ -450,6 +496,11 @@ def main():
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 text=True, errors="replace", bufsize=1)
         threading.Thread(target=watcher, args=(proc, run_ids, set()), daemon=True).start()
+        full = threading.Event()
+        if RESTART_AT_MB > 0:
+            threading.Thread(target=memory_guard, args=(proc, full), daemon=True).start()
+        if stop:            # Stop was pressed while Kismet was being launched
+            proc.terminate()
 
         def pump():
             with open(LOG_PATH, "a") as logf:
@@ -469,11 +520,15 @@ def main():
         reap_orphan_helpers()
         reader.join(timeout=5)
         sig = -rc if rc < 0 else (rc - 128 if rc >= 128 else 0)
-        crashed = not stop and sig in {int(s) for s in CRASH_SIGNALS}
-        run.update(end=time.time(), exit="crash" if crashed else "stop",
+        refresh = full.is_set() and not stop
+        crashed = not stop and not refresh and sig in {int(s) for s in CRASH_SIGNALS}
+        run.update(end=time.time(), exit="memory" if refresh else "crash" if crashed else "stop",
                    signal=signal.Signals(sig).name if sig in {int(s) for s in signal.Signals} else None,
                    logs=sorted(wigle_logs(sess["log_dir"]) - logs_before))
         s_save(sess)
+        if refresh:
+            say(f"Kismet stopped after {(time.time() - started) / 60:.1f} min to free memory -- starting it again")
+            continue
         if not crashed:
             say(f"Kismet exited (code {rc}) -- not restarting")
             if rc > 0 and not stop:
@@ -485,7 +540,8 @@ def main():
         # Blame the source(s) whose errors were the last thing logged before the
         # crash. Name -> id via the ids of this run (names may already be gone).
         q = q_load()
-        hits = culprits(run_log)
+        # SIGKILL comes from outside (out of memory), so no adapter is to blame.
+        hits = [] if sig == signal.SIGKILL else culprits(run_log)
         blamed = set()
         for name, why in reversed(hits[-3:]):
             aid = next((i for i, n in run_ids.items() if n == name or n + "mon" == name), "")

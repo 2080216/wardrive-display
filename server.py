@@ -29,6 +29,7 @@ import json
 import math
 import os
 import re
+import signal
 import socket
 import subprocess
 import threading
@@ -921,7 +922,7 @@ def kismet_health():
     return {
         "supervised": bool(sess and sess.get("alive")),
         "restarts": len(crashes),
-        "restarting": bool(sess and sess.get("alive") and last and last.get("exit") == "crash"),
+        "restarting": bool(sess and sess.get("alive") and last and last.get("exit") in ("crash", "memory")),
         "down_since": down["start"] if down else None,
         "gaps": len(gaps),
         "gap_secs": round(gap_secs),
@@ -2149,6 +2150,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(409, json.dumps({"ok": False, "error": "an upload is still running", "uploads": busy}))
                 return
             row = log_drive("stop")
+            stop_supervisor()
             kismet = kill_kismet()
             threading.Thread(target=_shutdown_server, daemon=True).start()
             self._send(200, json.dumps({
@@ -2367,6 +2369,22 @@ def _kismet_running():
         ).returncode == 0
     except Exception:
         return False
+
+
+def stop_supervisor():
+    """Tell the supervisor this is a real Stop, so it can't start Kismet again
+    (it may be between two runs, after a crash or to free memory)."""
+    try:
+        with open(SUPERVISE_FILE) as fh:
+            sess = json.load(fh)
+        pid = int(sess["pid"])
+        if sess.get("ended") or pid <= 1:
+            return
+        with open(f"/proc/{pid}/cmdline", "rb") as fh:
+            if b"kismet-supervise" in fh.read():     # not a recycled pid
+                os.kill(pid, signal.SIGTERM)
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
 
 
 def kill_kismet():
