@@ -465,6 +465,24 @@
   .adapters .adsum .alabel{margin-right:9px;color:var(--adtext)}
   .adapters .adhide .alabel{flex:none;margin:0;color:var(--adtext)}
   .adhide i{font-style:normal;font-size:22px;line-height:1}
+  /* left cell: Hide on top, Band split switch under it */
+  .adleft{display:flex;flex-direction:column;gap:4px;min-width:0}
+  .adleft .adhide{flex:1 1 auto}
+  .adsplit{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:6px;
+           font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--dim);padding:5px 8px;border-radius:8px;
+           background:linear-gradient(180deg,rgba(42,42,46,.62),rgba(26,26,29,.62));border:1px solid rgba(255,255,255,.07)}
+  .adsplit b{font-size:12px;letter-spacing:.04em;color:var(--dim)}
+  .adsplit.on{color:var(--adtext);border-color:rgba(0,255,65,.35)} .adsplit.on b{color:var(--adtext)}
+  .adsplit[disabled]{cursor:progress;opacity:.5}
+  .adsplit:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
+  /* offer of the best band plan after the adapters change */
+  .adplan{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:12px;color:var(--ink);
+          padding:6px 10px;border-radius:8px;border:1px solid rgba(0,255,65,.35);background:rgba(0,255,65,.07)}
+  .adplan b{color:var(--adtext)} .adplan .sp{flex:1 1 auto}
+  .adplan button{all:unset;cursor:pointer;padding:4px 10px;border-radius:999px;font-weight:700;
+                 border:1px solid rgba(255,255,255,.15);background:rgba(42,42,46,.8)}
+  .adplan button.go{color:#000;background:var(--adtext);border-color:var(--adtext)}
+  .adplan button:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
   .adhide:active{background:rgba(0,255,65,.14)}
   .adsum:focus-visible,.adhide:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
   @media (max-width:540px){ .adapters .alabel{flex:1 1 100%} .adlist{flex-basis:100%} }
@@ -2683,16 +2701,19 @@ function sigLine(a){
   return `<div class="sig" title="Best ${g.best} dBm / typical ${g.typical} dBm, from the ${fmt(g.heard)} devices heard in the last ${g.window}s">${bars}
     <span><b>${g.best}</b> / ${g.typical} dBm</span></div>`;
 }
+let bandSplit = true, splitBusy = false, bandPlan = null, planBusy = false;
 function bandRow(a){
   if(!a.bands) return "";
   const {supported, on} = a.bands;
+  const locked = !bandSplit;
   return `<div class="bandrow" role="group" aria-label="WiFi bands ${esc(a.name)} scans">` + ["2.4","5","6"].map(b => {
     const has = supported.includes(b), act = on.includes(b);
     const tip = !has ? `${a.name} can't use ${b} GHz (not supported, or not allowed by its region setting)`
+      : locked ? `Band split is off: all cards scan the same bands. Turn Band split on to pick ${a.name}'s bands`
       : act ? (on.length > 1 ? `Stop scanning ${b} GHz on ${a.name}` : `${a.name} only scans ${b} GHz. Turn another band on first to switch this off`)
       : `Also scan ${b} GHz on ${a.name}` + (b === "6" ? " (many more channels, so each sweep takes longer)" : "");
     return `<button class="bandbtn${has ? "" : " none"}" data-name="${esc(a.name)}" data-band="${b}" data-on="${esc(on.join(","))}"
-      aria-pressed="${act}" aria-label="${esc(tip)}" title="${esc(tip)}" ${has && !busyAd.has(a.name) ? "" : "disabled"}>${b}</button>`;
+      aria-pressed="${act}" aria-label="${esc(tip)}" title="${esc(tip)}" ${has && !locked && !busyAd.has(a.name) ? "" : "disabled"}>${b}</button>`;
   }).join("") + `</div>`;
 }
 const adLabel = a => a.nick ? `${a.nick} (${a.name})` : a.name;
@@ -2722,6 +2743,8 @@ async function loadAdapters(){
   let j;
   try{ j = await (await fetch("/api/adapters",{cache:"no-store"})).json(); }catch(e){ return; }
   const list = j.adapters || [];
+  bandSplit = j.band_split !== false;
+  bandPlan = j.plan || null;
   const rows = list.map(a => {
     const [cls, text] = adStatus(a);
     const on = a.active && !a.error;
@@ -2773,16 +2796,52 @@ async function loadAdapters(){
   const healthy = j.kismet_online && capturing > 0 && !err && !list.some(adProblem);
   adOkSince = healthy ? (adOkSince || Date.now()) : 0;
   if(!healthy) adOpen = false;  // next time it's healthy, fold again
-  if(list.length && (adHide || (healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS))){
+  const offering = !!(bandPlan && !bandPlan.auto && bandPlan.new && bandPlan.differs);
+  if(list.length && !offering && (adHide || (healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS))){
     const bad = list.filter(a => adProblem(a) && !busyAd.has(a.name)).length;
     const [cls, text] = bad || err ? [" warn", bad ? `⚠ ${bad} need${bad > 1 ? "" : "s"} a look` : "⚠ Adapter problem"]
       : capturing ? ["", `✓ ${capturing} capturing`] : [" idle", `${groups.size} found`];
     $("adapters").innerHTML = `<button class="adsum${cls}" title="Tap to show the adapters"><span class="alabel">Adapters</span>${text} ▾</button>`;
     return;
   }
-  const hide = list.length ? `<button class="adhide" title="Fold the adapters away"><span class="alabel">Adapters</span><i aria-hidden="true">▴</i>Hide</button>` : "";
-  $("adapters").innerHTML = (list.length ? `<div class="adlist" style="--n:${groups.size + 1}">${hide}${cards}</div>` : `<span class="alabel">Adapters</span>`) +
+  const splitTip = bandSplit
+    ? "Band split is on: each card scans only the bands picked for it (best for wardriving). Tap to turn it off so all cards scan the same bands, wifi_bands in config.ini (recon)"
+    : "Band split is off: all cards scan the same bands, wifi_bands in config.ini (recon). Tap to turn it on so each card scans only the bands picked for it";
+  const split = list.some(a => a.bands)
+    ? `<button class="adsplit${bandSplit ? " on" : ""}" role="switch" aria-checked="${bandSplit}" title="${esc(splitTip)}" aria-label="${esc(splitTip)}"
+        ${splitBusy ? "disabled" : ""}>Band split<b>${splitBusy ? "…" : bandSplit ? "On" : "Off"}</b></button>` : "";
+  const P = bandPlan, planTxt = P ? Object.entries(P.cards).map(([n, b]) => `${n} ${b.join("+")}`).join(" · ") : "";
+  const autoTip = P && P.auto
+    ? `Auto bands is on: when adapters are added or removed, each card is given the best bands by itself (now ${planTxt}). Tap to turn it off`
+    : "Auto bands is off: when adapters change you're offered the best bands. Tap to turn it on so it happens by itself";
+  const auto = P && Object.keys(P.cards).length
+    ? `<button class="adsplit adauto${P.auto ? " on" : ""}" role="switch" aria-checked="${!!P.auto}" title="${esc(autoTip)}" aria-label="${esc(autoTip)}"
+        ${planBusy ? "disabled" : ""}>Auto bands<b>${planBusy ? "…" : P.auto ? "On" : "Off"}</b></button>` : "";
+  const hide = list.length ? `<div class="adleft"><button class="adhide" title="Fold the adapters away"><span class="alabel">Adapters</span><i aria-hidden="true">▴</i>Hide</button>${split}${auto}</div>` : "";
+  const offer = P && !P.auto && P.new && P.differs && planTxt
+    ? `<div class="adplan" role="status"><span class="sp">Adapters changed. Best bands: <b>${esc(planTxt)}</b></span>
+        <button class="go" data-plan="apply" ${planBusy ? "disabled" : ""}>Use these</button>
+        <button data-plan="keep" ${planBusy ? "disabled" : ""}>Keep mine</button></div>` : "";
+  $("adapters").innerHTML = offer + (list.length ? `<div class="adlist" style="--n:${groups.size + 1}">${hide}${cards}</div>` : `<span class="alabel">Adapters</span>`) +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
+}
+async function planPost(url, body){
+  planBusy = true; adMsg = ""; adOpen = true; loadAdapters();
+  let res;
+  try{ res = await postJSON(url, body); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  planBusy = false;
+  adMsg = res.ok ? "" : (res.message || res.error || "failed");
+  loadAdapters();
+}
+async function setSplit(on){
+  splitBusy = true; adMsg = ""; adOpen = true; loadAdapters();
+  let res;
+  try{ res = await postJSON("/api/adapters/split", {on}); }
+  catch(e){ res = {ok:false, message:"display server unreachable"}; }
+  splitBusy = false;
+  if(!res.ok) adMsg = res.message || res.error || "failed";
+  loadAdapters();
 }
 async function setBand(b){
   const name = b.dataset.name, band = b.dataset.band, on = b.dataset.on.split(",").filter(Boolean);
@@ -2801,6 +2860,12 @@ async function setBand(b){
 $("adapters").addEventListener("click", async ev => {
   if(ev.target.closest(".adsum")){ setAdHide(false); loadAdapters(); return; }
   if(ev.target.closest(".adhide")){ setAdHide(true); loadAdapters(); return; }
+  const au = ev.target.closest(".adauto");
+  if(au){ if(!au.disabled) planPost("/api/adapters/auto", {on: !(bandPlan && bandPlan.auto)}); return; }
+  const sp = ev.target.closest(".adsplit");
+  if(sp){ if(!sp.disabled) setSplit(!bandSplit); return; }
+  const pl = ev.target.closest("[data-plan]");
+  if(pl){ if(!pl.disabled) planPost("/api/adapters/plan", {action: pl.dataset.plan}); return; }
   const nb = ev.target.closest(".nick");
   if(nb){ openName(nb.dataset.name, nb.dataset.nick); return; }
   const bb = ev.target.closest(".bandbtn");

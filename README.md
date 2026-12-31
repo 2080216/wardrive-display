@@ -568,6 +568,22 @@ lacks or its region setting doesn't allow are crossed out, and one band always
 stays on. 6 GHz adds up to 59 channels, so a card scanning all three takes much
 longer per sweep. Cards you haven't set use `wifi_bands` under `[capture]`.
 
+Under **Hide** are two switches:
+
+- **Band split** — on: each card scans only the bands picked for it (best for
+  wardriving). Off (recon): every card scans the same bands, `wifi_bands`, and
+  the band buttons are locked; your picks are kept for when it goes back on.
+  Applies at once.
+- **Auto bands** — when adapters are plugged in or pulled, the display works out
+  the best bands for the cards you have: 2.4 GHz (most networks) on the steadiest
+  card, 5 GHz next, 6 GHz only once 2.4 and 5 have their own radios (1 card:
+  2.4 + 5 · 2: 2.4 / 5 · 3: 2.4 / 5 / 5 + 6 · 4: 2.4 / 2.4 / 5 / 5 + 6 · 5+:
+  2.4 ×2, 5 ×2+, 6). Cards keep the band they have when it's a tie. With Auto
+  bands on this happens by itself, before Kismet starts or adds a new card and
+  live while it runs; with it off, a bar above the adapters offers the plan
+  (**Use these** / **Keep mine**), once per change of cards. The plan covers the
+  cards Kismet captures on (`[capture] exclude` applies), and turns Band split on.
+
 A stick with both WiFi and Bluetooth is one card, with a switch for each half.
 **Tap the top of the card to name the adapter** ("Alfa", "Panda 1"). The buttons in
 that window build a name without a keyboard. Names go by the adapter's own MAC

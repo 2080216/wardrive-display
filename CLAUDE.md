@@ -60,7 +60,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 
 | Module | Responsibility |
 |---|---|
-| `adapters.py` | Capture adapters (WiFi/BT/SDR): merges a local sysfs+`iw` scan with Kismet's source list; the Adapters strip. Per-card 2.4/5/6 GHz choice (`/api/adapters/bands`, saved by adapter id in `adapter-bands.json`) feeds `source_definition()` and is applied live with `set_channel.cmd` (no helper restart); `sync_bands()` re-applies it after Kismet re-opens a source. |
+| `adapters.py` | Capture adapters (WiFi/BT/SDR): merges a local sysfs+`iw` scan with Kismet's source list; the Adapters strip. Per-card 2.4/5/6 GHz choice (`/api/adapters/bands`, saved by adapter id in `adapter-bands.json`) feeds `source_definition()` and is applied live with `set_channel.cmd` (no helper restart); `sync_bands()` re-applies it after Kismet re-opens a source. Band split switch (`_split` in that file; off = every card on `WIFI_BANDS`, picks kept) via `/api/adapters/split`. Best band plan (`best_plan()`/`plan_state()`, `_auto`/`_plan_for` in the same file): offered on the strip or auto-applied when the set of capture cards changes — `plan_tick()` from server.py `bands_loop`, `auto_check()` from the supervisor before launch/hot-add; `/api/adapters/plan` (apply/keep), `/api/adapters/auto`. |
 | `netinfo.py` | One WiFi network in depth: details, live signal, clients, channel neighbours, radio channel-lock. Kismet accessed via injected get/post fns (testable without a server). |
 | `rankings.py` | WiGLE / WDGWars / Wardrift standings, own thread, each site optional. |
 | `threats.py` | Relays Kismet WIDS alerts + a dashboard-side beacon-flood heuristic. |

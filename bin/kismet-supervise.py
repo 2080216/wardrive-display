@@ -84,6 +84,7 @@ AUTH = "Basic " + base64.b64encode(
 #                 captures; the hotspot borrows one only while it is on
 #                 (adapters.ap_hold_*), and pick_capture skips it meanwhile.
 EXCLUDE = opt_list("capture", "exclude", "wlan0, rtw88_8822bu, hci_uart_bcm")
+adapters.CAPTURE_EXCLUDE = EXCLUDE  # the best band plan covers the same cards
 # WiFi bands to hop: 2.4, 5, 6 or "all" (6 GHz off by default, see adapters.py).
 adapters.WIFI_BANDS = adapters.parse_bands(opt("capture", "wifi_bands", "2.4, 5"))
 # "28" = the short channel list, anything else = every channel.
@@ -373,6 +374,13 @@ def watcher(proc, run_ids, pending):
         try:
             picked, _ = adapters.pick_capture(EXCLUDE, q_active(q_load()))
             have = kismet_source_ifaces()
+            if pending and any(a["id"] in pending and a["name"] not in have
+                               and a["name"] + "mon" not in have for a in picked):
+                # a card is about to be hot-added: auto bands re-plans first, so it
+                # opens on its band (server.py moves the running ones)
+                msg = adapters.auto_check()
+                if msg:
+                    say(msg)
             seen_now = set()
             for a in picked:
                 if a["name"] in have or a["name"] + "mon" in have:
@@ -469,6 +477,12 @@ def main():
     while not stop:
         q = q_load()
         picked, skipped = adapters.pick_capture(EXCLUDE, q_active(q))
+        try:
+            msg = adapters.auto_check()  # auto bands: re-plan if the cards changed
+            if msg:
+                say(msg)
+        except Exception as e:
+            say(f"band plan: {e.__class__.__name__}: {e}")
         for n, why in skipped:
             say(f"  - {n}: {why}")
         for a in picked:

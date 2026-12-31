@@ -96,6 +96,8 @@ adapters.WIFI_BANDS = adapters.parse_bands(
     cfg.get("capture", "wifi_bands", fallback="2.4, 5"))  # same as the supervisor
 adapters.SHORT_CHANNELS = adapters.parse_channel_set(cfg.get("capture", "channel_set", fallback=""))
 adapters.HOP_RATES = adapters.parse_hop_rates(cfg.get("capture", "hop_rates", fallback=""))
+adapters.CAPTURE_EXCLUDE = [x for x in re.split(r"[,\s]+", cfg.get(
+    "capture", "exclude", fallback="wlan0, rtw88_8822bu, hci_uart_bcm")) if x]  # same as the supervisor
 
 
 def _opt(key, default):
@@ -412,11 +414,19 @@ def kismet_sdr_running():
 
 
 def bands_loop():
-    """Keep each adapter on the bands picked for it (see adapters.sync_bands)."""
+    """Keep each adapter on the bands picked for it (see adapters.sync_bands),
+    and re-plan them when cards come and go (adapters.plan_tick)."""
+    n = 0
     while True:
         time.sleep(5)
         with _lock:
             online = state["online"]
+        n += 1
+        if n % 3 == 0:  # every 15 s: USB has settled by the second look
+            try:
+                adapters.plan_tick(online, kismet_get, kismet_post)
+            except Exception:
+                pass
         if online:
             try:
                 adapters.sync_bands(kismet_get, kismet_post)
@@ -1827,7 +1837,7 @@ def engage_adapter_check(name):
         return False, f"{name} is wardriving in Kismet. Turn it off in the Adapters strip first, then use it here."
     # Prefer an existing monitor vif (wlan1 -> wlan1mon); else switch the card itself.
     try:
-        dev = subprocess.run(["iw", "dev"], capture_output=True, text=True, timeout=5).stdout
+        dev = subprocess.run([adapters._iw(), "dev"], capture_output=True, text=True, timeout=5).stdout
     except Exception:
         dev = ""
     ifaces = re.findall(r"Interface (\S+)", dev)
@@ -2034,6 +2044,33 @@ class Handler(BaseHTTPRequestHandler):
                                              online, kismet_get, kismet_post)
             except Exception as e:
                 ok, msg = False, f"could not change bands ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path == "/api/adapters/split":
+            body = self._local_json()
+            if body is None:
+                return
+            with _lock:
+                online = state["online"]
+            try:
+                ok, msg = adapters.set_split(body.get("on") is True, online, kismet_get, kismet_post)
+            except Exception as e:
+                ok, msg = False, f"could not change the band split ({e.__class__.__name__})"
+            self._send(200, json.dumps({"ok": ok, "message": msg}))
+        elif self.path in ("/api/adapters/plan", "/api/adapters/auto"):
+            body = self._local_json()
+            if body is None:
+                return
+            with _lock:
+                online = state["online"]
+            try:
+                if self.path == "/api/adapters/auto":
+                    ok, msg = adapters.set_auto(body.get("on") is True, online, kismet_get, kismet_post)
+                elif body.get("action") == "keep":
+                    ok, msg = adapters.decline_plan()
+                else:
+                    ok, msg = adapters.apply_plan(None, online, kismet_get, kismet_post)
+            except Exception as e:
+                ok, msg = False, f"could not plan the bands ({e.__class__.__name__})"
             self._send(200, json.dumps({"ok": ok, "message": msg}))
         elif self.path == "/api/adapters/name":
             body = self._local_json()

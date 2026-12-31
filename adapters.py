@@ -25,6 +25,7 @@ import os
 import re
 import socket
 import struct
+import shutil
 import subprocess
 import threading
 import time
@@ -220,13 +221,43 @@ BANDS = ("2.4", "5", "6")
 _bands_lock = threading.Lock()
 
 
-def bands_load():
+# Band split switch (Adapters strip, next to Hide), saved in BANDS_FILE as
+# "_split". On: each card hops the bands picked for it. Off (recon): every card
+# hops WIFI_BANDS and the picks are kept for when it goes back on.
+_SPLIT_KEY = "_split"
+
+
+def _bands_raw():
     try:
         with open(BANDS_FILE) as fh:
             d = json.load(fh)
-        return {k: [b for b in BANDS if b in v] for k, v in d.items() if isinstance(v, list)}
-    except (OSError, ValueError, AttributeError):
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
         return {}
+
+
+def _bands_save(d):
+    tmp = BANDS_FILE + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(d, fh, indent=1)
+    os.replace(tmp, BANDS_FILE)
+
+
+def split_on():
+    return _bands_raw().get(_SPLIT_KEY) is not False
+
+
+def bands_saved():
+    """Every card's picked bands, whether or not the band split is on."""
+    try:
+        return {k: [b for b in BANDS if b in v] for k, v in _bands_raw().items() if isinstance(v, list)}
+    except (TypeError, AttributeError):
+        return {}
+
+
+def bands_load():
+    """The picked bands in force: none while the band split is off."""
+    return bands_saved() if split_on() else {}
 
 
 # Names you give your adapters on the strip: {"00:c0:ca:..": "Alfa"}. Keyed by
@@ -325,10 +356,15 @@ def set_name(name, nick):
     return True, nick
 
 
+def _iw():
+    # iw lives in /usr/sbin, which a plain user's PATH (ssh, cron) may not have
+    return shutil.which("iw") or next((p for p in ("/usr/sbin/iw", "/sbin/iw") if os.path.exists(p)), "iw")
+
+
 def _phy_info(phy):
     """Text of `iw phy <phy> info`, or "" if it can't be read."""
     try:
-        return subprocess.run(["iw", "phy", phy, "info"], capture_output=True,
+        return subprocess.run([_iw(), "phy", phy, "info"], capture_output=True,
                               text=True, timeout=3).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -402,13 +438,12 @@ def set_bands(name, bands, kismet_online, kismet_get, kismet_post):
     aid = adapter_id(name)
     if not aid:
         return False, "adapter has no address yet, try again"
+    if not split_on():
+        return False, "band split is off: all cards scan the same bands. Turn it on to pick bands per card"
     with _bands_lock:
-        saved = bands_load()
+        saved = _bands_raw()
         saved[aid] = want
-        tmp = BANDS_FILE + ".tmp"
-        with open(tmp, "w") as fh:
-            json.dump(saved, fh, indent=1)
-        os.replace(tmp, BANDS_FILE)
+        _bands_save(saved)
     label = " + ".join(want) + " GHz"
     if kismet_online:
         for s in kismet_get("/datasource/all_sources.json") or []:
@@ -424,9 +459,11 @@ _band_tries = {}  # source uuid -> last time sync_bands corrected it
 def sync_bands(kismet_get, kismet_post):
     """Re-apply saved band choices, the short channel list and hop_rates. Kismet re-opens a source
     (switched back on, or recovering from an error) with the options it was first added with.
-    Adapters with neither, and radios locked to a channel, are left alone."""
+    Adapters with neither, and radios locked to a channel, are left alone.
+    With the band split off, cards that have picks are held on WIFI_BANDS instead."""
     saved = bands_load()
-    if not saved and not HOP_RATES and not SHORT_CHANNELS:
+    held = not split_on() and bool(bands_saved())  # picks exist, but the split is off
+    if not saved and not held and not HOP_RATES and not SHORT_CHANNELS:
         return
     for s in kismet_get("/datasource/all_sources.json") or []:
         name, uuid = s.get("kismet.datasource.interface") or "", s.get("kismet.datasource.uuid")
@@ -435,11 +472,11 @@ def sync_bands(kismet_get, kismet_post):
             continue
         rate = HOP_RATES.get(name)
         if not _SAFE_NAME.match(name) or not (
-                rate or SHORT_CHANNELS or saved.get(adapter_id(name))):
+                rate or SHORT_CHANNELS or held or saved.get(adapter_id(name))):
             continue
         chans = band_channels(_phy_info(_phy_of(name)))
         want = bands_for(name, chans, saved)
-        bands_ok = (not saved.get(adapter_id(name))
+        bands_ok = (not (held or saved.get(adapter_id(name)))
                     or {_channel_band(c) for c in hop} == set(want))
         if SHORT_CHANNELS:
             bands_ok = {str(c) for c in hop} == {c for b in want for c in chans[b]}
@@ -452,6 +489,200 @@ def sync_bands(kismet_get, kismet_post):
             continue  # can take 30 s+ to land, and Kismet queues every repeat
         _band_tries[uuid] = time.time()
         _hop_bands(s, chans, want, kismet_post, rate)
+
+
+def set_split(on, kismet_online, kismet_get, kismet_post):
+    """Band split on (each card its own bands) or off (every card WIFI_BANDS).
+    Saved, then applied to every hopping WiFi source now. Returns (ok, msg)."""
+    with _bands_lock:
+        d = _bands_raw()
+        d[_SPLIT_KEY] = bool(on)
+        _bands_save(d)
+    moved = _apply_live(kismet_get, kismet_post) if kismet_online else 0
+    what = ("on: each card scans its own bands" if on
+            else "off: every card scans " + " + ".join(bands_for_default()) + " GHz")
+    return True, f"Band split {what}" + (f" ({moved} moved)" if moved else "")
+
+
+def _apply_live(kismet_get, kismet_post):
+    """Point every hopping WiFi source at the bands now in force. Returns how many moved."""
+    _band_tries.clear()
+    moved = 0
+    for s in kismet_get("/datasource/all_sources.json") or []:
+        name = s.get("kismet.datasource.interface") or ""
+        hop = s.get("kismet.datasource.hop_channels") or []
+        if not (_SAFE_NAME.match(name) and s.get("kismet.datasource.running")
+                and s.get("kismet.datasource.hopping") and hop):
+            continue  # off, opening, or locked to one channel: leave it
+        chans = band_channels(_phy_info(_phy_of(name)))
+        want = bands_for(name, chans)
+        if not chans or not want or {_channel_band(c) for c in hop} == set(want):
+            continue
+        _hop_bands(s, chans, want, kismet_post)
+        moved += 1
+    return moved
+
+
+def bands_for_default():
+    return [b for b in BANDS if "all" in WIFI_BANDS or b in ["2.4" if x == "2" else x for x in WIFI_BANDS]]
+
+
+# --- Best band plan ----------------------------------------------------------
+# When the set of capture WiFi cards changes, work out which bands each should
+# hop so together they sweep fastest: 2.4 GHz (most networks) on the most
+# reliable card, 5 GHz next, 6 GHz (59 mostly empty channels) only once 2.4 and
+# 5 have their own radios. With "_auto" on it is applied by itself (supervisor
+# before Kismet starts or hot-adds, server.py bands_loop while it runs);
+# otherwise the Adapters strip offers it. "_plan_for" is the set of card ids
+# the last plan was taken or declined for, so the offer comes once per change.
+_AUTO_KEY, _PLAN_FOR_KEY = "_auto", "_plan_for"
+
+# Exclusions for planning; the supervisor and server.py set this from
+# [capture] exclude, so the plan covers exactly the cards Kismet captures on.
+CAPTURE_EXCLUDE = ["wlan0", "rtw88_8822bu", "hci_uart_bcm"]
+
+# How steady a driver is in monitor mode while hopping (higher = steadier).
+# The steadiest free card gets 2.4 GHz, the band that matters most.
+DRIVER_RANK = {"mt7921u": 3, "mt7921e": 3, "mt7925u": 3, "mt7612u": 3, "mt76x2u": 3,
+               "mt76x0u": 2, "88XXau": 2, "8812au": 2, "8814au": 2, "rtl8812au": 2,
+               "rtl88xxau": 2, "rtl8814au": 2, "aic8800_fdrv": 1, "rtw88_8822bu": 0}
+
+
+def _roles(n):
+    """Band sets for n cards, most important first."""
+    if n <= 0:
+        return []
+    if n == 1:
+        return [["2.4", "5"]]
+    if n == 2:
+        return [["2.4"], ["5"]]
+    if n == 3:
+        return [["2.4"], ["5"], ["5", "6"]]
+    roles = [["2.4"], ["2.4"], ["5"], ["5", "6"]] if n == 4 else [["2.4"], ["2.4"], ["5"], ["5"], ["6"]]
+    while len(roles) < n:  # more cards: share the busy bands out
+        roles.append(["5"] if roles.count(["5"]) <= roles.count(["2.4"]) else ["2.4"])
+    return roles
+
+
+def best_plan(cards, current=None):
+    """{name: bands} for cards [{"name", "driver", "bands": supported}].
+    `current` ({name: bands}) breaks ties: a card keeps the band it has."""
+    cards = [c for c in cards if c.get("bands")]
+    roles = _roles(len(cards))
+    cur = current or {}
+    rank = lambda c: DRIVER_RANK.get(c.get("driver") or "", 1)
+    # 6 GHz roles first (few cards have it), then 2.4 (best card), then 5.
+    order = sorted(roles, key=lambda r: 0 if "6" in r else 1 if r == ["2.4"] else 2)
+    free, out = list(cards), {}
+    for r in order:
+        if not free:
+            break
+        if "6" in r:
+            pick = max(free, key=lambda c: ("6" in c["bands"], rank(c), cur.get(c["name"]) == r, not cur.get(c["name"])))
+        elif r == ["2.4"]:
+            # a card with no 5 GHz belongs here; else the steadiest one
+            pick = max(free, key=lambda c: ("5" not in c["bands"], rank(c), cur.get(c["name"]) == r, not cur.get(c["name"])))
+        else:
+            # keep 6 GHz cards for 6 GHz roles where possible
+            pick = max(free, key=lambda c: ("5" in c["bands"], "6" not in c["bands"], rank(c),
+                                            cur.get(c["name"]) == r, not cur.get(c["name"])))
+        free.remove(pick)
+        got = [b for b in r if b in pick["bands"]]
+        out[pick["name"]] = got or ["2.4" if "2.4" in pick["bands"] else pick["bands"][0]]
+    return out
+
+
+def plan_cards():
+    """The WiFi cards Kismet captures on (or will), with their bands here. A
+    quarantined card still counts: it comes back by itself."""
+    picked, _ = pick_capture(CAPTURE_EXCLUDE)
+    out = []
+    for a in picked:
+        if a["kind"] != "wifi" or not a["id"]:
+            continue
+        sup = [b for b in BANDS if b in band_channels(_phy_info(_phy_of(a["name"])))]
+        if sup:
+            out.append({"name": a["name"], "id": a["id"], "driver": a["driver"], "bands": sup})
+    return out
+
+
+def plan_state(cards=None):
+    """What the Adapters strip shows: the best plan, whether it differs from
+    the bands in force, and whether these cards are new since the last plan."""
+    cards = plan_cards() if cards is None else cards
+    raw = _bands_raw()
+    fp = sorted(c["id"] for c in cards)
+    saved = bands_saved()
+    plan = best_plan(cards, {c["name"]: saved.get(c["id"]) for c in cards})
+    now = {c["name"]: bands_for(c["name"], c["bands"]) for c in cards}
+    return {"auto": raw.get(_AUTO_KEY) is True, "cards": plan,
+            "differs": bool(plan) and (not split_on() or any(now.get(n) != b for n, b in plan.items())),
+            "new": raw.get(_PLAN_FOR_KEY) != fp, "fp": fp}
+
+
+def apply_plan(cards=None, kismet_online=False, kismet_get=None, kismet_post=None):
+    """Save the best plan as every card's picks (band split on) and move running
+    sources onto it. Returns (ok, msg)."""
+    cards = plan_cards() if cards is None else cards
+    saved = bands_saved()
+    plan = best_plan(cards, {c["name"]: saved.get(c["id"]) for c in cards})
+    if not plan:
+        return False, "no WiFi capture cards to plan for"
+    ids = {c["name"]: c["id"] for c in cards}
+    with _bands_lock:
+        d = _bands_raw()
+        for name, bands in plan.items():
+            d[ids[name]] = bands
+        d[_SPLIT_KEY] = True
+        d[_PLAN_FOR_KEY] = sorted(ids.values())
+        _bands_save(d)
+    moved = _apply_live(kismet_get, kismet_post) if kismet_online and kismet_get else 0
+    label = " · ".join(f"{n} {'+'.join(b)}" for n, b in plan.items())
+    return True, f"Best bands: {label}" + (f" ({moved} moved)" if moved else "")
+
+
+def decline_plan(cards=None):
+    """Keep the current picks for this set of cards; don't offer again until it changes."""
+    cards = plan_cards() if cards is None else cards
+    with _bands_lock:
+        d = _bands_raw()
+        d[_PLAN_FOR_KEY] = sorted(c["id"] for c in cards)
+        _bands_save(d)
+    return True, "Kept your band picks"
+
+
+def set_auto(on, kismet_online=False, kismet_get=None, kismet_post=None):
+    with _bands_lock:
+        d = _bands_raw()
+        d[_AUTO_KEY] = bool(on)
+        _bands_save(d)
+    if on:
+        ok, msg = apply_plan(None, kismet_online, kismet_get, kismet_post)
+        return True, "Auto bands on. " + msg if ok else "Auto bands on"
+    return True, "Auto bands off: new adapters get a suggestion to accept"
+
+
+def auto_check(kismet_online=False, kismet_get=None, kismet_post=None):
+    """With auto bands on, re-plan when the set of cards changed. Quiet: returns
+    the apply message, or "" when nothing was done."""
+    raw = _bands_raw()
+    if raw.get(_AUTO_KEY) is not True:
+        return ""
+    cards = plan_cards()
+    if not cards or raw.get(_PLAN_FOR_KEY) == sorted(c["id"] for c in cards):
+        return ""
+    return apply_plan(cards, kismet_online, kismet_get, kismet_post)[1]
+
+
+def plan_tick(kismet_online=False, kismet_get=None, kismet_post=None):
+    """Run every few seconds by server.py: auto-apply, or quietly note a new set
+    of cards whose bands are already the best (nothing to offer)."""
+    msg = auto_check(kismet_online, kismet_get, kismet_post)
+    if not msg:
+        st = plan_state()
+        if st["new"] and not st["differs"] and st["cards"]:
+            decline_plan()
+    return msg
 
 
 def source_definition(name, driver=None):
@@ -730,7 +961,12 @@ def collect(kismet_get, kismet_online, kismet_post=None):
         r["can_name"] = bool(macs)
         r["device"] = min(macs, default="")  # same for both halves: one card on the strip
         r["nick"] = next((names[m] for m in macs if m in names), "")
-    return {"kismet_online": kismet_online, "error": error, "adapters": out}
+    try:
+        plan = plan_state()
+    except Exception:
+        plan = None
+    return {"kismet_online": kismet_online, "error": error, "adapters": out,
+            "band_split": split_on(), "plan": plan}
 
 
 def set_active(name, on, kismet_get, kismet_post):
