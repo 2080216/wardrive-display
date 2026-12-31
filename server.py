@@ -568,7 +568,7 @@ def _drop_monitor_vifs(iface):
             continue
         # Only Kismet's own names (what the sudo rule covers); a monitor
         # interface someone else made is left alone.
-        if not (same and mon and n != iface and _MONVIF.match(n)):
+        if not (same and mon and n != iface and (n == iface + "mon" or _MONVIF.match(n))):
             continue
         ok = False
         try:

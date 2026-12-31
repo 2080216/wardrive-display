@@ -83,6 +83,7 @@ under `/api/...`, the map tiles under `/tiles/...`, and the single-file frontend
 | `aircraftdb.py` | Offline ICAO-hex lookup (registration, type, operator from callsign, country, military) from tar1090's gzipped JSON db + plain-language readsb codes. Used by `radios.py` for the list and `/api/adsb/info?hex=` (aircraft detail window). Also the owner group (federal/state/county/city/other/news) from `data/owner_aircraft.json.gz`, built by `bin/build-owner-aircraft.py` from the FAA registry; `summary()["alerts"]` drives the notifications (`airAlerts` in index.html). |
 | `tiles.py` | Offline OSM map tile cache served through `/tiles/{z}/{x}/{y}.png`. |
 | `engage.py` | Authorized engagement (the one transmitter) — see guardrails above. |
+| `bin/name-adapters.py` | Setup tool: fixed names for USB WiFi adapters, one `/etc/systemd/network/10-NAME.link` per permanent MAC. `OriginalName=wlan? wlan??` keeps Kismet's `wlan1mon` (same MAC) from matching. Also writes `/etc/sudoers.d/wardrive-iw-names` when `wardrive-iw` is installed. |
 | `bin/kismet-supervise.py` | Supervises Kismet: picks adapters each (re)start, hot-adds, quarantines crash-culprit adapters (Kismet 2026.10 segfaults on helper death). |
 
 Frontend is a single large `index.html` served as a static file (not templated).

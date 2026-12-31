@@ -30,6 +30,17 @@ tiny local server next to Kismet and serves the page to your own browser.
    export KISMET_USER=youruser KISMET_PASS=yourpass
    ```
 
+3. **Name your WiFi adapters** (optional). `wlan1` and `wlan2` can swap when you
+   re-plug or reboot. Plug in your USB adapters and run:
+   ```bash
+   python3 bin/name-adapters.py
+   ```
+   It suggests a name for each one (`alfa0`, `panda0`, ...) and saves it by the
+   adapter's own MAC, so the name follows the adapter to any port. Re-plug the
+   adapters or reboot to switch over. `--list` shows the names, `--set MAC NAME`
+   changes one, `--remove NAME` forgets one. Needs systemd, and asks for your
+   sudo password. The built-in WiFi keeps its name.
+
 ## Run
 
 Start Kismet and your wardrive as usual, then:
@@ -70,6 +81,8 @@ capture going on **whatever adapters are plugged in and working**:
   interface, so the display deletes it (Kismet then builds a fresh one). That
   needs root, granted narrowly by:
   `sudo install -m0440 deploy/wardrive-iw.sudoers /etc/sudoers.d/wardrive-iw`
+  (`bin/name-adapters.py` adds your own adapter names to it; run it again if you
+  install this rule afterwards.)
 - **Hot-adds** an adapter plugged in (or re-enumerated) mid-drive once it has
   settled for ~20 s.
 - **Recovers from Kismet crashes.** Kismet 2026.10 segfaults when a capture
