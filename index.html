@@ -376,7 +376,7 @@
   @media(prefers-reduced-motion:reduce){.sigbg i.flag{animation:none}}
 
   /* Adapters */
-  .adapters{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+  .adapters{--adtext:#00ff41;display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center;justify-content:flex-start}
   /* every card the same width; the row is capped so a few adapters don't stretch huge */
   .adlist{flex:1 1 0;min-width:0;max-width:calc(var(--n,8) * 226px);display:grid;gap:6px;
           grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
@@ -390,16 +390,16 @@
       border:1px solid rgba(255,255,255,.07);border-left:2px solid var(--accent);border-radius:8px;padding:3px 6px 3px 7px;min-width:0}
   .ad.wifi{--accent:var(--wifi)} .ad.bluetooth{--accent:var(--bt)} .ad.sdr{--accent:var(--gps)} .ad.lora{--accent:var(--wardrift)} .ad.other{--accent:var(--dim)}
   .ad .ainfo{min-width:0;flex:1}
-  .ad .aname{color:var(--dim);font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
+  .ad .aname{color:var(--adtext);font-weight:800;font-size:11.5px;line-height:1.25;display:flex;align-items:center;gap:5px}
   /* one card per physical adapter: its name, then its WiFi and Bluetooth halves */
   .ad.group{flex-direction:column;align-items:stretch;gap:0;padding-bottom:5px}
   .adpart{--accent:var(--dim);display:flex;align-items:center;gap:6px;min-width:0;padding-top:4px}
   .adpart + .adpart{margin-top:5px;border-top:1px solid rgba(255,255,255,.07)}
   .adpart.wifi{--accent:var(--wifi)} .adpart.bluetooth{--accent:var(--bt)}
-  .ad .nick{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;padding:4px 0 3px;font-size:13px;font-weight:800;color:var(--dim);
+  .ad .nick{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;padding:4px 0 3px;font-size:13px;font-weight:800;color:var(--adtext);
             overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ad .nick span{color:var(--dim);font-weight:400;font-size:11px}
-  .ad .nick.set{color:var(--ink)} .ad .nick:not(.set){font-weight:600;font-size:12px}
+  .ad .nick span{color:var(--adtext);font-weight:400;font-size:11px}
+ .ad .nick:not(.set){font-weight:600;font-size:12px}
   .ad .nick:focus-visible{outline:2px solid var(--accent);outline-offset:-1px;border-radius:4px}
   #nameDlg{width:min(520px,calc(100vw - 32px))}
   #nameDlg .acts button{min-height:42px;padding:6px 20px;font-size:15px}
@@ -407,7 +407,7 @@
   .namechips .lchip{min-height:42px;min-width:46px;padding:6px 14px;font-size:15px}
   .ad .aname .k{color:var(--accent);font-size:9px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
   .ad .astat{color:var(--dim);font-size:10px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .ad .astat.on{color:var(--miles)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
+  .ad .astat.on{color:var(--adtext)} .ad .astat.bad{color:var(--bad)} .ad .astat.warn{color:var(--gps)}
   .ad .sdot{width:6px;height:6px;border-radius:50%;background:var(--edge);flex:none}
   .ad .sdot.on{background:var(--miles);box-shadow:0 0 8px var(--miles)}
   .ad .sdot.bad{background:var(--bad);box-shadow:0 0 8px var(--bad)}
@@ -432,7 +432,7 @@
   .bars.b2 i:nth-child(-n+2){background:var(--gps)}
   .bars.b3 i:nth-child(-n+3){background:var(--miles)}
   .bars.b4 i:nth-child(-n+4){background:var(--miles)}
-  .ad .sig b{color:var(--dim)}
+  .ad .sig,.ad .sig b{color:var(--adtext)}
   .ad .sig{gap:4px;margin-top:1px;font-size:9.5px;line-height:1.2}
   .ad .bars{height:9px;gap:1px} .ad .bars i{width:2.5px}
   .ad .sig span{min-width:0;overflow:hidden;text-overflow:ellipsis}
@@ -454,9 +454,18 @@
   .ad.quar{border-left-style:dashed}
   .adnote.err{color:var(--bad)}
   /* folded strip: every adapter that's on is capturing cleanly */
-  .adsum,.adhide{all:unset;cursor:pointer;font-size:12px;letter-spacing:.04em;border-radius:999px;
+  .adsum{all:unset;cursor:pointer;font-size:12px;letter-spacing:.04em;border-radius:999px;
           padding:5px 12px;border:1px solid rgba(255,255,255,.09);background:rgba(42,42,46,.62)}
-  .adsum{color:var(--miles)} .adsum.warn{color:var(--gps)} .adhide,.adsum.idle{color:var(--dim)}
+  .adsum{color:var(--miles)} .adsum.warn{color:var(--gps)} .adsum.idle{color:var(--dim)}
+  /* Hide: the first card in the grid, so it is always the size of the adapter cards */
+  .adhide{all:unset;box-sizing:border-box;cursor:pointer;min-width:0;min-height:52px;display:flex;flex-direction:column;
+          align-items:center;justify-content:center;gap:4px;font-size:15px;font-weight:800;color:var(--adtext);
+          background:linear-gradient(180deg,rgba(42,42,46,.62),rgba(26,26,29,.62));
+          border:1px solid rgba(255,255,255,.07);border-radius:8px}
+  .adapters .adsum .alabel{margin-right:9px;color:var(--adtext)}
+  .adapters .adhide .alabel{flex:none;margin:0;color:var(--adtext)}
+  .adhide i{font-style:normal;font-size:22px;line-height:1}
+  .adhide:active{background:rgba(0,255,65,.14)}
   .adsum:focus-visible,.adhide:focus-visible{outline:2px solid var(--miles);outline-offset:2px}
   @media (max-width:540px){ .adapters .alabel{flex:1 1 100%} .adlist{flex-basis:100%} }
 
@@ -810,7 +819,7 @@
     .controls{order:3;width:100%;flex-wrap:wrap;gap:6px}
     .controls .ctl{flex:1 1 auto;min-height:52px;padding:6px 8px;font-size:17px;letter-spacing:0;white-space:nowrap;
                    align-items:center;justify-content:center}
-    .adsum,.adhide{font-size:16px;padding:9px 18px}
+    .adsum{font-size:16px;padding:9px 18px} .adhide{font-size:20px} .adhide i{font-size:30px}
     .ad .nick{font-size:15px;padding:7px 0 6px} .ad .nick:not(.set){font-size:14px}
     .grid{gap:10px}
     .tile{min-height:160px;padding:12px 20px}
@@ -2767,13 +2776,12 @@ async function loadAdapters(){
   if(list.length && (adHide || (healthy && !adOpen && Date.now() - adOkSince >= AD_FOLD_MS))){
     const bad = list.filter(a => adProblem(a) && !busyAd.has(a.name)).length;
     const [cls, text] = bad || err ? [" warn", bad ? `⚠ ${bad} need${bad > 1 ? "" : "s"} a look` : "⚠ Adapter problem"]
-      : capturing ? ["", `✓ ${capturing} capturing`] : [" idle", `${groups.size} adapter${groups.size > 1 ? "s" : ""}`];
-    $("adapters").innerHTML = `<span class="alabel">Adapters</span><button class="adsum${cls}" title="Tap to show the adapters">${text} ▾</button>`;
+      : capturing ? ["", `✓ ${capturing} capturing`] : [" idle", `${groups.size} found`];
+    $("adapters").innerHTML = `<button class="adsum${cls}" title="Tap to show the adapters"><span class="alabel">Adapters</span>${text} ▾</button>`;
     return;
   }
-  const hide = list.length ? `<button class="adhide" title="Fold the adapters away">Hide ▴</button>` : "";
-  $("adapters").innerHTML = `<span class="alabel">Adapters</span>${hide}` +
-    (list.length ? `<div class="adlist" style="--n:${groups.size}">${cards}</div>` : "") +
+  const hide = list.length ? `<button class="adhide" title="Fold the adapters away"><span class="alabel">Adapters</span><i aria-hidden="true">▴</i>Hide</button>` : "";
+  $("adapters").innerHTML = (list.length ? `<div class="adlist" style="--n:${groups.size + 1}">${hide}${cards}</div>` : `<span class="alabel">Adapters</span>`) +
     `<div class="adnotes">${note}${err ? `<span class="adnote err">${esc(err)}</span>` : ""}</div>`;
 }
 async function setBand(b){
