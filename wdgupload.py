@@ -153,9 +153,9 @@ class Uploader:
         except (OSError, ValueError):
             return {}
 
-    def _sent(self, key):
+    def _sent(self, key, kinds=None):
         me = self._load().get(hashlib.sha256(key.encode()).hexdigest()[:12]) or {}
-        return {k: dict(me.get(k) or {}) for k in ("csv", *KINDS)}
+        return {k: dict(me.get(k) or {}) for k in kinds or ("csv", *KINDS)}
 
     def _mark(self, key, kind, items):
         d = self._load()

@@ -652,7 +652,7 @@ the list with `python3 bin/build-owner-aircraft.py`.
 |---|---|
 | `NAME-DATE-TIME.aircraft.json` | Every aircraft heard, with its last known position, in readsb's format |
 | `NAME-DATE-TIME.mesh.json` | Mesh nodes heard over the air that reported a position, as WDGWars mesh records |
-| `NAME-DATE-TIME.radios.jsonl` | Every sighting, with where you were. For your own records, not for upload |
+| `NAME-DATE-TIME.radios.jsonl` | Every sighting, with where you were. The file itself is never uploaded; Wardrift gets the mesh nodes named in it, without where you were |
 
 They're saved every 10 seconds while the cards are on, and each card shows how
 many are saved. The mesh file leaves out your own node, nodes that only reached
@@ -807,7 +807,7 @@ that window, never by itself. It only works from this computer.
 |---|---|---|
 | WDGWars | WiFi + Bluetooth, aircraft, mesh | The API key from Rankings |
 | WiGLE | WiFi + Bluetooth | The API Name + Token from Rankings |
-| Wardrift | WiFi + Bluetooth | An API key (wardrift.net, Dashboard, API Keys), saved as `[wardrift] api_key`. The Rankings login can't upload |
+| Wardrift | WiFi + Bluetooth, mesh | An API key (wardrift.net, Dashboard, API Keys), saved as `[wardrift] api_key`. The Rankings login can't upload |
 
 Once every site with an account on this computer has all of a log, the log moves
 to the `uploaded` folder inside your log folder and leaves the list. That happens
@@ -825,6 +825,8 @@ Big logs are sent in parts (24 MB for WiGLE, 9.5 MB for Wardrift).
 - **Aircraft** from the `.aircraft.json` files, and **mesh nodes** from the
   `.mesh.json` files, if they reported a position. The window says how many mesh
   nodes were heard without one; WDGWars can't place those on its map. Each is sent once per 30 days.
+- **Mesh nodes to Wardrift** come from the `.radios.jsonl` files and include nodes
+  without a position. A node is offered again when it is heard an hour or more later.
 
 Afterwards it shows what the site answered (WDGWars: new or already known). Whatever
 wasn't accepted stays on the list. What was sent is remembered in

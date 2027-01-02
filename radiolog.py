@@ -10,7 +10,9 @@ next to Kismet's and named the same way:
                                          (Meshtastic nodes go in that slot too,
                                          marked "network": "meshtastic")
   NAME-YYYYMMDD-HH-MM-SS.radios.jsonl    every sighting, one per line, with where you
-                                         were. For your own records, not for upload.
+                                         were. Never uploaded itself; csvupload.py takes
+                                         the mesh nodes for Wardrift from it, without
+                                         your position.
 
 A file appears with its first entry and is replaced whole every FLUSH_S seconds,
 so a power cut costs seconds. A new Kismet session starts new files.
